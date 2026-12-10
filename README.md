@@ -77,6 +77,16 @@ contracts `a * b + c` into `madd.s` (`-ffp-contract=off` for xt-clang's results)
 aligns only what C requires (byte-only objects used as words need `aligned`). LSF is
 compiled from a patched copy for GCC (`cmake/lsf_sources.cmake`).
 
+## Tests
+
+Host unit tests for the portable parts of the firmware (the resampler), with Catch2
+v3.13.0 (fetched by CMake at configure time) and the host's C/C++ compiler:
+
+```bash
+cmake -S tests -B build/tests && cmake --build build/tests -j &&
+ctest --test-dir build/tests --output-on-failure
+```
+
 ## Neural networks on the NPU
 
 Neural networks for the NPU (training with Linger, packing and running with
@@ -91,6 +101,7 @@ boards/c62/          boot header + linker script + entry.S + diag helpers
 cmake/sdk.cmake      stand-in for ListenAI's (unavailable) cmake/sdk.py tooling
 modules/             vendor SDK libraries: xos, bsp, driver, debug(dbg), urpc, opicpy
 third_party/         luna (NPU library); lsf [submodule]: LSF inter-core framework
+tests/               host unit tests (Catch2)
 tools/               DSP build script; resampler filter generator; J-Link flash and diag helpers
                      (see docs/jlink.md)
 docs/                J-Link guide, mailbox/IPC investigation, history from helloworld_c62dsp

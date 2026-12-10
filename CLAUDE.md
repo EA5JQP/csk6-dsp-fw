@@ -21,7 +21,7 @@ Check with `tools/build_c62.sh`: it should print the path of `build/audio_fw/ven
 
 ## Build / flash
 
-No tests or linters. The toolchains live in containers (docker or podman) that bind-mount the repo at the same absolute path. The host has no Xtensa toolchain.
+No linters. Host unit tests (Catch2, host compiler, not in a container): `cmake -S tests -B build/tests && cmake --build build/tests -j && ctest --test-dir build/tests`; they cover the portable resampler (`apps/audio_fw/resampler.c`). The DSP toolchains live in containers (docker or podman) that bind-mount the repo at the same absolute path. The host has no Xtensa toolchain.
 
 ```bash
 git submodule update --init
