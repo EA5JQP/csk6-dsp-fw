@@ -13,7 +13,7 @@
 
 /* 1 kHz at 48 kHz: 48 samples per period, 10 whole periods per frame. */
 #define TONE_PERIOD 48
-_Static_assert(PCM_FRAME_SAMPLES % TONE_PERIOD == 0, "the tone must be continuous across frames");
+_Static_assert(CODEC_FRAME_SAMPLES % TONE_PERIOD == 0, "the tone must be continuous across frames");
 
 static const int16_t s_sine[TONE_PERIOD] = {
 	0, 1069, 2120, 3135, 4096, 4987, 5793, 6499,
@@ -24,16 +24,16 @@ static const int16_t s_sine[TONE_PERIOD] = {
 	-7094, -6499, -5793, -4987, -4096, -3135, -2120, -1069,
 };
 
-static int16_t s_frame[PCM_FRAME_VALUES];
+static int16_t s_frame[CODEC_FRAME_VALUES];
 static volatile bool s_running;
 static uint64_t s_next_due;		/* system cycles at which the next frame is ready */
 
 int
 capture_start(void)
 {
-	for (int i = 0; i < PCM_FRAME_SAMPLES; i++)
+	for (int i = 0; i < CODEC_FRAME_SAMPLES; i++)
 		s_frame[2 * i] = s_frame[2 * i + 1] = s_sine[i % TONE_PERIOD];
-	s_next_due = xos_get_system_cycles() + xos_msecs_to_cycles(PCM_FRAME_MS);
+	s_next_due = xos_get_system_cycles() + xos_msecs_to_cycles(FRAME_MS);
 	s_running = true;
 	return 0;
 }
@@ -55,6 +55,6 @@ capture_take(void)
 {
 	if (!s_running || xos_get_system_cycles() < s_next_due)
 		return NULL;
-	s_next_due += xos_msecs_to_cycles(PCM_FRAME_MS);
+	s_next_due += xos_msecs_to_cycles(FRAME_MS);
 	return s_frame;
 }

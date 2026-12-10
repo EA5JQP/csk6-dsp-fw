@@ -27,7 +27,13 @@
 #define STREAM_PLAYBACK_ID   0
 #define STREAM_PLAYBACK2_ID  1
 #define STREAM_CAPTURE_ID    3
-#define STREAM_FIFO_BYTES    (STREAM_FIFO_FRAMES * PCM_FRAME_BYTES)
+/* Room for the largest stream format: the codec's. */
+#define STREAM_FIFO_BYTES    (STREAM_FIFO_FRAMES * CODEC_FRAME_BYTES)
+
+const struct stream_format codec_format = {
+	.rate = CODEC_RATE,
+	.channels = STREAM_STEREO,
+};
 
 /* Same address on both cores: apAddrOffset 0. */
 SHARE_SRAM static uint8_t s_fifo_playback[STREAM_FIFO_BYTES];
@@ -36,21 +42,35 @@ SHARE_SRAM static uint8_t s_fifo_capture[STREAM_FIFO_BYTES];
 
 static ICStream s_playback, s_playback2, s_capture;
 
+unsigned int
+stream_channel_count(const struct stream_format *f)
+{
+	return (f->channels & STREAM_LEFT ? 1 : 0) + (f->channels & STREAM_RIGHT ? 1 : 0);
+}
+
+unsigned int
+stream_frame_samples(const struct stream_format *f)
+{
+	return f->rate / 1000 * FRAME_MS;
+}
+
 static bool
 stream_create(ICStream *obj, int id, uint8_t *fifo, int mode)
 {
+	const struct stream_format *f = &codec_format;
 	ICStream_Config cfg = {
 		.mode = mode,
-		.cellSize = PCM_SAMPLE_BYTES,
-		.channelCount = PCM_CHANNELS,
-		.sampleCountPerFrame = PCM_FRAME_SAMPLES,
+		.cellSize = SAMPLE_BYTES,
+		.channelCount = stream_channel_count(f),
+		.sampleCountPerFrame = stream_frame_samples(f),
 		.frameCount_In = 1,
 		.frameCount_Out = 1,
 		.frameCount_InternalBuf = STREAM_FIFO_FRAMES,
 		.apAddrOffset = 0,
 	};
+	size_t bytes = STREAM_FIFO_FRAMES * cfg.sampleCountPerFrame * cfg.channelCount * SAMPLE_BYTES;
 
-	if (ICStream_ctor(obj, &cfg, id, fifo, STREAM_FIFO_BYTES, mode) == NULL)
+	if (ICStream_ctor(obj, &cfg, id, fifo, bytes, mode) == NULL)
 		return false;
 	/* The ARM reads the share block straight from memory. */
 	xthal_dcache_region_writeback(obj->share, sizeof(struct ICStreamShare));
@@ -98,7 +118,7 @@ capture_stream_put(const int16_t *frame)
 		diag_set(DW_CAP_DROPS, ++s_cap_drops);
 		return false;
 	}
-	memcpy(slot, frame, PCM_FRAME_BYTES);
+	memcpy(slot, frame, CODEC_FRAME_BYTES);
 	ICStream_Producer_releaseFrame(s, slot);	/* writes the frame back from the cache */
 	ICStream_Producer_commitRemote(s);		/* publishes the index, wakes the ARM */
 	diag_set(DW_CAP_FRAMES, ++s_cap_frames);
@@ -116,7 +136,7 @@ static unsigned
 playback_queued(void)
 {
 	ICStream_Consumer_fetchRemote(&s_playback);
-	return (unsigned)ICStream_Consumer_availSampleCount(&s_playback) / PCM_FRAME_SAMPLES;
+	return (unsigned)ICStream_Consumer_availSampleCount(&s_playback) / CODEC_FRAME_SAMPLES;
 }
 
 static inline int16_t
@@ -160,11 +180,11 @@ playback_pop(int16_t *dst, bool mute)
 
 		diag_set(DW_DAC_VOLUME, vol);
 		if (mute) {
-			memset(dst, 0, PCM_FRAME_BYTES);
+			memset(dst, 0, CODEC_FRAME_BYTES);
 		} else if (vol == (1u << 12 << 16 | 1u << 12)) {
-			memcpy(dst, in, PCM_FRAME_BYTES);
+			memcpy(dst, in, CODEC_FRAME_BYTES);
 		} else {
-			for (int i = 0; i < PCM_FRAME_SAMPLES; i++) {
+			for (int i = 0; i < CODEC_FRAME_SAMPLES; i++) {
 				dst[2 * i] = sat16((in[2 * i] * vl) >> 12);
 				dst[2 * i + 1] = sat16((in[2 * i + 1] * vr) >> 12);
 			}
@@ -180,7 +200,7 @@ static void
 silence(int16_t *dst)
 {
 	if (dst != NULL)
-		memset(dst, 0, PCM_FRAME_BYTES);
+		memset(dst, 0, CODEC_FRAME_BYTES);
 }
 
 static void

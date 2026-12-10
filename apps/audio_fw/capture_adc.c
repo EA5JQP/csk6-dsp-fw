@@ -32,10 +32,10 @@
 
 #include "Driver_ADC_PDM.h"
 
-#define RING_VALUES (CODEC_RING_FRAMES * PCM_FRAME_VALUES)
+#define RING_VALUES (CODEC_RING_FRAMES * CODEC_FRAME_VALUES)
 _Static_assert(RING_VALUES <= 4095, "the capture ring must fit one DMA block (4095 items)");
 
-SHARE_SRAM static int16_t s_ring[CODEC_RING_FRAMES][PCM_FRAME_VALUES];
+SHARE_SRAM static int16_t s_ring[CODEC_RING_FRAMES][CODEC_FRAME_VALUES];
 
 static bool s_configured;		/* setup done (stays so: ADC stays powered) */
 static volatile bool s_running;		/* DMA ring active */
@@ -54,7 +54,7 @@ dma_frame(void)
 {
 	uint32_t offset = ADC_PDM_DmaAddr(adc()) - (uint32_t)s_ring;
 
-	return offset / PCM_FRAME_BYTES % CODEC_RING_FRAMES;
+	return offset / CODEC_FRAME_BYTES % CODEC_RING_FRAMES;
 }
 
 static int32_t
@@ -184,6 +184,6 @@ capture_take(void)
 
 	s_next = (s_next + 1) % CODEC_RING_FRAMES;
 	/* Written by the DMA: drop stale lines from earlier laps. */
-	xthal_dcache_region_invalidate((void *)frame, PCM_FRAME_BYTES);
+	xthal_dcache_region_invalidate((void *)frame, CODEC_FRAME_BYTES);
 	return frame;
 }

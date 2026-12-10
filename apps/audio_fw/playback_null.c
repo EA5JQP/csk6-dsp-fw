@@ -29,7 +29,7 @@ playback_tick(void)
 	}
 	while (now >= s_next_due) {
 		playback_render(NULL);
-		s_next_due += xos_msecs_to_cycles(PCM_FRAME_MS);
+		s_next_due += xos_msecs_to_cycles(FRAME_MS);
 	}
 }
 

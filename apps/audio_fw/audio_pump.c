@@ -47,7 +47,7 @@ pump_kick(void)
 
 	if (!s_ticking) {
 		s_ticking = true;
-		xos_timer_start(&s_timer, xos_msecs_to_cycles(PCM_FRAME_MS), XOS_TIMER_PERIODIC,
+		xos_timer_start(&s_timer, xos_msecs_to_cycles(FRAME_MS), XOS_TIMER_PERIODIC,
 				timer_expired, NULL);
 	}
 	xos_restore_interrupts(ps);

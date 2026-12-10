@@ -28,21 +28,35 @@
 #include "xos.h"
 #include "ic_stream.h"
 
-/* ---- PCM format (fixed by OpenRTX's csk6_codec.c) ------------------------ */
-
-#define PCM_SAMPLE_RATE    48000
-#define PCM_CHANNELS       2		/* interleaved L, R */
-#define PCM_SAMPLE_BYTES   2		/* int16_t */
-#define PCM_FRAME_MS       10
-#define PCM_FRAME_SAMPLES  (PCM_SAMPLE_RATE / 1000 * PCM_FRAME_MS)	/* per channel: 480 */
-#define PCM_FRAME_VALUES   (PCM_FRAME_SAMPLES * PCM_CHANNELS)		/* int16 values: 960 */
-#define PCM_FRAME_BYTES    (PCM_FRAME_VALUES * PCM_SAMPLE_BYTES)	/* 1920 */
-
-/*
- * Channel assignment, as OpenRTX's codec driver expects it:
+/* ---- formats ------------------------------------------------------------------
+ *
+ * The codec runs at a fixed format: ADC01 and DAC01 at 48 kHz, 16-bit,
+ * interleaved stereo. Channel assignment, as OpenRTX's codec driver expects it:
  *   capture  left = microphone,  right = BK4819 RX audio
  *   playback left = speaker,     right = BK4819 TX audio
+ * Audio moves in frames of FRAME_MS.
  */
+
+#define FRAME_MS             10
+#define SAMPLE_BYTES         2		/* int16_t */
+#define CODEC_RATE           48000
+#define CODEC_CHANNELS       2		/* interleaved L, R */
+#define CODEC_FRAME_SAMPLES  (CODEC_RATE / 1000 * FRAME_MS)	/* per channel: 480 */
+#define CODEC_FRAME_VALUES   (CODEC_FRAME_SAMPLES * CODEC_CHANNELS)	/* int16 values: 960 */
+#define CODEC_FRAME_BYTES    (CODEC_FRAME_VALUES * SAMPLE_BYTES)	/* 1920 */
+
+/* Codec channels a stream carries: bit n is codec channel n. */
+enum stream_channels {
+	STREAM_LEFT = 1 << 0,
+	STREAM_RIGHT = 1 << 1,
+	STREAM_STEREO = STREAM_LEFT | STREAM_RIGHT,
+};
+
+/* Format of a stream to or from the ARM. */
+struct stream_format {
+	uint32_t rate;			/* Hz */
+	enum stream_channels channels;
+};
 
 /* Frames of buffering in each ICStream FIFO (DSP <-> ARM). */
 #define STREAM_FIFO_FRAMES 4
@@ -108,6 +122,9 @@ void af_track_set_underrun(bool underrun);	/* cblk->flowControlFlag */
 
 /* ---- streams.c --------------------------------------------------------------- */
 
+extern const struct stream_format codec_format;	/* 48 kHz stereo */
+unsigned int stream_channel_count(const struct stream_format *f);
+unsigned int stream_frame_samples(const struct stream_format *f);	/* per channel */
 int streams_create(void);			/* before lsf_connect() */
 void streams_wait_connected(void);		/* after the ARM's StreamManager_connect() */
 bool capture_stream_put(const int16_t *frame);	/* false: ARM FIFO full, frame dropped */
