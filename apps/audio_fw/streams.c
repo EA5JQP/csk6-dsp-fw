@@ -6,15 +6,15 @@
  * ICStreams to the ARM and the frame-level data path.
  *
  * OpenRTX's StreamManager connects to three ICStreams by ID:
- *   0  playback, ARM produces, DSP consumes   (used)
- *   1  playback                               (connected, never used)
- *   3  capture,  DSP produces, ARM consumes
+ *   0  playback, ARM produces, DSP consumes   track 0
+ *   1  playback                               track 1
+ *   3  capture,  DSP produces, ARM consumes   the record
  * Each carries 10 ms frames in its stream's format (struct stream_format)
  * through a STREAM_FIFO_FRAMES deep FIFO in shared SRAM. The LSF server owns
  * the FIFO protocol: indices in the shared ICStreamShare, plus one URPC
- * message per committed frame to wake the other side. A record sets the
- * capture stream's format when it is opened; its codec channels are
- * resampled from 48 kHz on the way (resampler.c). Playback is 48 kHz stereo.
+ * message per committed frame to wake the other side. A track or record sets
+ * its stream's format when it is created / opened; its codec channels are
+ * resampled to or from 48 kHz on the way (resampler.c).
  *
  * Only the pump thread calls the data-path functions here, so the stream
  * objects need no locking.
@@ -27,8 +27,7 @@
 
 /* ---- stream objects ---------------------------------------------------------- */
 
-#define STREAM_PLAYBACK_ID   0
-#define STREAM_PLAYBACK2_ID  1
+#define STREAM_PLAYBACK_ID   0	/* track t uses STREAM_PLAYBACK_ID + t */
 #define STREAM_CAPTURE_ID    3
 /* Room for the largest stream format: the codec's. */
 #define STREAM_FIFO_BYTES    (STREAM_FIFO_FRAMES * CODEC_FRAME_BYTES)
@@ -39,11 +38,10 @@ const struct stream_format codec_format = {
 };
 
 /* Same address on both cores: apAddrOffset 0. */
-SHARE_SRAM static uint8_t s_fifo_playback[STREAM_FIFO_BYTES];
-SHARE_SRAM static uint8_t s_fifo_playback2[STREAM_FIFO_BYTES];
+SHARE_SRAM static uint8_t s_fifo_playback[TRACK_COUNT][STREAM_FIFO_BYTES];
 SHARE_SRAM static uint8_t s_fifo_capture[STREAM_FIFO_BYTES];
 
-static ICStream s_playback, s_playback2, s_capture;
+static ICStream s_playback[TRACK_COUNT], s_capture;
 
 unsigned int
 stream_channel_count(const struct stream_format *f)
@@ -117,9 +115,11 @@ stream_relayout(ICStream *obj, uint8_t *fifo, const struct stream_format *f)
 int
 streams_create(void)
 {
-	if (!stream_create(&s_playback, STREAM_PLAYBACK_ID, s_fifo_playback, ICSTREAM_MODE_CONSUMER) ||
-	    !stream_create(&s_playback2, STREAM_PLAYBACK2_ID, s_fifo_playback2, ICSTREAM_MODE_CONSUMER) ||
-	    !stream_create(&s_capture, STREAM_CAPTURE_ID, s_fifo_capture, ICSTREAM_MODE_PRODUCER))
+	for (unsigned int t = 0; t < TRACK_COUNT; t++)
+		if (!stream_create(&s_playback[t], STREAM_PLAYBACK_ID + (int)t, s_fifo_playback[t],
+				   ICSTREAM_MODE_CONSUMER))
+			return -1;
+	if (!stream_create(&s_capture, STREAM_CAPTURE_ID, s_fifo_capture, ICSTREAM_MODE_PRODUCER))
 		return -1;
 	return 0;
 }
@@ -128,8 +128,8 @@ streams_create(void)
 void
 streams_wait_connected(void)
 {
-	ICStream_Consumer_syncWithProducer(&s_playback);
-	ICStream_Consumer_syncWithProducer(&s_playback2);
+	for (unsigned int t = 0; t < TRACK_COUNT; t++)
+		ICStream_Consumer_syncWithProducer(&s_playback[t]);
 	ICStream_Producer_syncWithConsumer(&s_capture);
 }
 
@@ -141,9 +141,9 @@ static uint32_t s_cap_frames, s_cap_drops;
 
 /*
  * Set the record's format, one that stream_format_supported() accepts. The
- * service thread calls it while no record runs; the pump, the only other user
- * of the capture state, has a higher priority and is blocked whenever the
- * service thread runs.
+ * service thread calls it while the record doesn't run (g_af.record_running
+ * false). The pump, the only other user of the capture state, may preempt it
+ * at any point, but only calls capture_stream_put() while the record runs.
  */
 void
 capture_stream_open(const struct stream_format *f)
@@ -195,16 +195,47 @@ capture_stream_put(const int16_t *frame)
 
 /* ---- playback: ARM -> codec ------------------------------------------------ */
 
-static uint32_t s_play_frames, s_underruns, s_primes;
-static uint32_t s_flush_seen;		/* last g_af.track_flush_seq acted upon */
-static bool s_primed;			/* jitter buffer filled, frames flowing */
-static bool s_underrun_flag;		/* mirrors cblk->flowControlFlag */
+/*
+ * Each track feeds its own codec channels (struct stream_format) from its own
+ * ICStream, upsampled to 48 kHz; channels no running track covers are silent.
+ *
+ * A track's format, resamplers and ICStream layout are set by the service
+ * thread before the track is marked alive (playback_stream_open()). The pump
+ * has the higher priority and may preempt that at any point, so it leaves a
+ * track that is not alive alone: no access to its state or its ICStream.
+ */
+struct track_playback {
+	struct stream_format format;
+	struct resampler rs[CODEC_CHANNELS];	/* per codec channel played */
+	uint32_t flush_seen;		/* last g_af.track[].flush_seq acted upon */
+	bool primed;			/* jitter buffer filled, frames flowing */
+	bool underrun;			/* mirrors cblk->flowControlFlag */
+};
+
+static struct track_playback s_tracks[TRACK_COUNT];
+static uint32_t s_play_frames, s_underruns, s_primes;	/* all tracks */
+
+void
+playback_stream_open(unsigned int track, const struct stream_format *f)
+{
+	struct track_playback *p = &s_tracks[track];
+
+	for (unsigned int ch = 0; ch < CODEC_CHANNELS; ch++)
+		resampler_init(&p->rs[ch], RESAMPLER_INTERPOLATE, CODEC_RATE / f->rate);
+	p->format = *f;
+	p->primed = false;
+	p->underrun = true;	/* as the new control block's flowControlFlag */
+	stream_relayout(&s_playback[track], s_fifo_playback[track], f);
+}
 
 static unsigned
-playback_queued(void)
+playback_queued(unsigned int track)
 {
-	ICStream_Consumer_fetchRemote(&s_playback);
-	return (unsigned)ICStream_Consumer_availSampleCount(&s_playback) / CODEC_FRAME_SAMPLES;
+	ICStream *s = &s_playback[track];
+
+	ICStream_Consumer_fetchRemote(s);
+	return (unsigned)ICStream_Consumer_availSampleCount(s) /
+	       stream_frame_samples(&s_tracks[track].format);
 }
 
 static inline int16_t
@@ -215,11 +246,11 @@ sat16(int32_t v)
 
 /* Track volume times master volume, per channel, 4.12 fixed point. */
 static uint32_t
-effective_volume_q12(void)
+effective_volume_q12(unsigned int track)
 {
-	uint32_t track = af_track_volume_q12();
+	uint32_t vol = af_track_volume_q12(track);
 	int32_t master = g_af.master_volume_q12;
-	uint32_t l = track >> 16, r = track & 0xFFFFu;
+	uint32_t l = vol >> 16, r = vol & 0xFFFFu;
 
 	if (master != 1 << 12) {
 		l = (uint32_t)(((uint64_t)l * (uint32_t)master) >> 12);
@@ -230,11 +261,16 @@ effective_volume_q12(void)
 	return l << 16 | r;
 }
 
-/* Take one frame from the ARM into dst (NULL: drop it), applying the volume. */
+/*
+ * Take one frame of a track from the ARM into its channels of the codec frame
+ * dst (NULL: drop it), upsampled, with the channel's volume: the left
+ * component of volumeLR for codec channel 0, the right one for channel 1.
+ */
 static bool
-playback_pop(int16_t *dst, bool mute)
+playback_pop(unsigned int track, int16_t *dst, bool mute)
 {
-	ICStream *s = &s_playback;
+	struct track_playback *p = &s_tracks[track];
+	ICStream *s = &s_playback[track];
 	void *src;
 
 	ICStream_Consumer_fetchRemote(s);
@@ -242,20 +278,26 @@ playback_pop(int16_t *dst, bool mute)
 		return false;
 
 	if (dst != NULL) {
-		uint32_t vol = effective_volume_q12();
-		const int16_t *in = src;
-		int32_t vl = (int32_t)(vol >> 16), vr = (int32_t)(vol & 0xFFFFu);
+		const unsigned int count = stream_channel_count(&p->format);
+		const size_t samples = stream_frame_samples(&p->format);
+		uint32_t vol = effective_volume_q12(track);
+		unsigned int k = 0;
 
 		diag_set(DW_DAC_VOLUME, vol);
-		if (mute) {
-			memset(dst, 0, CODEC_FRAME_BYTES);
-		} else if (vol == (1u << 12 << 16 | 1u << 12)) {
-			memcpy(dst, in, CODEC_FRAME_BYTES);
-		} else {
-			for (int i = 0; i < CODEC_FRAME_SAMPLES; i++) {
-				dst[2 * i] = sat16((in[2 * i] * vl) >> 12);
-				dst[2 * i + 1] = sat16((in[2 * i + 1] * vr) >> 12);
-			}
+		for (unsigned int ch = 0; ch < CODEC_CHANNELS; ch++) {
+			if (!(p->format.channels & 1u << ch))
+				continue;
+			int16_t *out = dst + ch;
+			int32_t v = (int32_t)(ch == 0 ? vol >> 16 : vol & 0xFFFFu);
+
+			resampler_interpolate(&p->rs[ch], (const int16_t *)src + k++, count, samples,
+					      out, CODEC_CHANNELS);
+			if (mute)
+				v = 0;
+			if (v != 1 << 12)
+				for (int i = 0; i < CODEC_FRAME_SAMPLES; i++)
+					out[CODEC_CHANNELS * i] =
+						sat16((out[CODEC_CHANNELS * i] * v) >> 12);
 		}
 	}
 	ICStream_Consumer_releaseFrame(s, src);	/* drops the frame from the cache */
@@ -265,25 +307,18 @@ playback_pop(int16_t *dst, bool mute)
 }
 
 static void
-silence(int16_t *dst)
+set_underrun(unsigned int track, bool underrun)
 {
-	if (dst != NULL)
-		memset(dst, 0, CODEC_FRAME_BYTES);
-}
+	struct track_playback *p = &s_tracks[track];
 
-static void
-set_underrun(bool underrun)
-{
-	if (underrun != s_underrun_flag) {
-		s_underrun_flag = underrun;
-		af_track_set_underrun(underrun);
+	if (underrun != p->underrun) {
+		p->underrun = underrun;
+		af_track_set_underrun(track, underrun);
 	}
 }
 
 /*
- * Produce the next 10 ms of playback into `frame` (NULL: consume at the same
- * pace, output discarded). Called once per frame period by the backend that
- * owns the output clock.
+ * One track's next 10 ms, into its channels of frame (already silent).
  *
  * Jitter buffer: after a track start, a flush and every underrun, frames are
  * only taken once PLAYBACK_PRIME_FRAMES are queued. OpenRTX writes frames on
@@ -291,34 +326,53 @@ set_underrun(bool underrun)
  * (its clock slower than the DAC's crystal) costs one silent frame plus a
  * refill instead of a run of single-frame gaps.
  */
-void
-playback_render(int16_t *frame)
+static void
+track_render(unsigned int track, int16_t *frame)
 {
-	if (g_af.track_flush_seq != s_flush_seen || !g_af.track_running) {
-		s_flush_seen = g_af.track_flush_seq;
+	struct track_playback *p = &s_tracks[track];
+	const struct af_track *t = &g_af.track[track];
+
+	if (!t->alive)		/* possibly being set up: see above */
+		return;
+
+	if (t->flush_seq != p->flush_seen || !t->running) {
+		p->flush_seen = t->flush_seq;
 		/* Bounded: at most what the FIFO can hold. */
-		for (int i = 0; i < STREAM_FIFO_FRAMES && playback_pop(NULL, true); i++)
+		for (int i = 0; i < STREAM_FIFO_FRAMES && playback_pop(track, NULL, true); i++)
 			;
-		s_primed = false;
-		silence(frame);
+		p->primed = false;
 		return;
 	}
 
-	if (!s_primed) {
-		if (playback_queued() < PLAYBACK_PRIME_FRAMES) {
-			silence(frame);
+	if (!p->primed) {
+		if (playback_queued(track) < PLAYBACK_PRIME_FRAMES)
 			return;
-		}
-		s_primed = true;
+		/* After a start, a flush or an underrun: no history from before. */
+		for (unsigned int ch = 0; ch < CODEC_CHANNELS; ch++)
+			resampler_reset(&p->rs[ch]);
+		p->primed = true;
 		diag_set(DW_PLAY_PRIMES, ++s_primes);
 	}
 
-	if (playback_pop(frame, g_af.track_muted || g_af.master_mute)) {
-		set_underrun(false);
+	if (playback_pop(track, frame, t->muted || g_af.master_mute)) {
+		set_underrun(track, false);
 	} else {
-		s_primed = false;
-		silence(frame);
-		set_underrun(true);
+		p->primed = false;
+		set_underrun(track, true);
 		diag_set(DW_PLAY_UNDERRUNS, ++s_underruns);
 	}
+}
+
+/*
+ * Produce the next 10 ms of playback into `frame` (NULL: consume at the same
+ * pace, output discarded). Called once per frame period by the backend that
+ * owns the output clock.
+ */
+void
+playback_render(int16_t *frame)
+{
+	if (frame != NULL)
+		memset(frame, 0, CODEC_FRAME_BYTES);
+	for (unsigned int t = 0; t < TRACK_COUNT; t++)
+		track_render(t, frame);
 }

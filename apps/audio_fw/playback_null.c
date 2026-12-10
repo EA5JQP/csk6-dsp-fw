@@ -18,13 +18,14 @@ void
 playback_tick(void)
 {
 	uint64_t now = xos_get_system_cycles();
+	bool running = tracks_running();
 
-	if (g_af.track_running && !s_was_running)
+	if (running && !s_was_running)
 		s_next_due = now;
-	s_was_running = g_af.track_running;
+	s_was_running = running;
 
-	if (!g_af.track_running) {
-		playback_render(NULL);	/* drains a stopped or flushed track */
+	if (!running) {
+		playback_render(NULL);	/* drains stopped or flushed tracks */
 		return;
 	}
 	while (now >= s_next_due) {
@@ -36,7 +37,7 @@ playback_tick(void)
 bool
 playback_active(void)
 {
-	return g_af.track_running;
+	return tracks_running();
 }
 
 int

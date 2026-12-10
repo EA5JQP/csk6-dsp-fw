@@ -69,15 +69,18 @@ enum diag_word {
 
 	/* stream formats: rate in Hz | enum stream_channels << 24 */
 	DW_RECORD_FORMAT,	/* +144 set at openRecord */
+	DW_TRACK0_FORMAT,	/* +148 set at createTrack, track on ICStream 0 */
+	DW_TRACK1_FORMAT,	/* +14C set at createTrack, track on ICStream 1 */
 
 	DW_COUNT
 };
 
 /* DW_STATE bits */
 #define DS_RECORD_RUNNING  (1u << 0)
-#define DS_TRACK_RUNNING   (1u << 1)
+#define DS_TRACK_RUNNING   (1u << 1)	/* track 0; track 1 << DS_TRACK_SHIFT */
 #define DS_RECORD_ALIVE    (1u << 2)
-#define DS_TRACK_ALIVE     (1u << 3)
+#define DS_TRACK_ALIVE     (1u << 3)	/* track 0; track 1 << DS_TRACK_SHIFT */
+#define DS_TRACK_SHIFT     8
 
 #define DIAG_WORDS_OFFSET  0xC0u
 
