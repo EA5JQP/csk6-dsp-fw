@@ -55,7 +55,7 @@ pump_kick(void)
 
 /*
  * Stop the timer if nothing needs it. Masking interrupts orders this against
- * pump_kick(): the service thread sets record/track_running before kicking,
+ * pump_kick(): the service thread sets record_running / track[].running before kicking,
  * so either this check sees the new state, or the kick comes after the stop
  * and restarts the timer.
  */
@@ -64,7 +64,7 @@ stop_if_idle(void)
 {
 	uint32_t ps = xos_disable_interrupts();
 
-	if (s_ticking && !g_af.record_running && !g_af.track_running && !playback_active()) {
+	if (s_ticking && !g_af.record_running && !tracks_running() && !playback_active()) {
 		s_ticking = false;
 		xos_timer_stop(&s_timer);
 	}

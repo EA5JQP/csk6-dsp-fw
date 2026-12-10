@@ -191,14 +191,14 @@ refill(void)
 		playback_render(frame);
 		xthal_dcache_region_writeback(frame, CODEC_FRAME_BYTES);
 		s_refill = (s_refill + 1) % CODEC_RING_FRAMES;
-		s_idle_frames = g_af.track_running ? 0 : s_idle_frames + 1;
+		s_idle_frames = tracks_running() ? 0 : s_idle_frames + 1;
 	}
 }
 
 void
 playback_tick(void)
 {
-	if (g_af.track_running && s_state == DAC_STOPPING) {
+	if (tracks_running() && s_state == DAC_STOPPING) {
 		/* Cancel the standby, atomically with the interrupt's STOPPING -> IDLE. */
 		uint32_t ps = xos_disable_interrupts();
 
@@ -206,7 +206,7 @@ playback_tick(void)
 			s_state = DAC_RUNNING;
 		xos_restore_interrupts(ps);
 	}
-	if (g_af.track_running && (s_state == DAC_UNCONFIGURED || s_state == DAC_IDLE)) {
+	if (tracks_running() && (s_state == DAC_UNCONFIGURED || s_state == DAC_IDLE)) {
 		int32_t err = s_state == DAC_UNCONFIGURED ? configure() : 0;
 
 		if (err == 0)
