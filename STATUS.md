@@ -1,6 +1,6 @@
 # Project status
 
-Last update: 2026-11-28. Goal (`docs/milestone2-plan.md`): replace ListenAI's closed DSP image
+Last update: 2026-12-10. Goal (`docs/milestone2-plan.md`): replace ListenAI's closed DSP image
 (`dsp_firmware.bin` at flash `0x100000`) with one built from this repo, which OpenRTX's c62 audio
 driver (`csk6_codec.c`) accepts **unmodified**.
 
@@ -17,7 +17,18 @@ Branch `c62-audio-fw` (see "Repository state").
 
 ---
 
-## 0. Latest: GCC with hardware floating point (2026-11-28)
+## 0. Latest: per-stream formats (2026-12-10)
+
+Branch `per-stream-rates`, for OpenRTX's request to run the mic at 8 kHz (Codec2) and the BK4819
+RX at 24 kHz (M17 demodulator) with filtering on the DSP: a polyphase FIR resampler
+(`resampler.c`, host unit tests in `tests/`), a record on one channel set at 8/16/24/48 kHz, and
+two tracks at their own rates (`apps/audio_fw/README.md` section 4). Today's OpenRTX (one 48 kHz
+stereo track and record) runs unchanged: on radio #1 FM RX and M17 RX were clean by the counters
+(5522 capture frames, no drops or faults), on radio #2 M17 TX and RX work by ear. Both radios run
+that image (radio #2 without a DSP backup). The OpenRTX side (`csk6_codec.c` opening mono
+streams at the rates it uses) is still to do.
+
+## 0'''''. GCC with hardware floating point (2026-11-28)
 
 xtensa-gcc-venus now compiles `float` to the HiFi4 FPU with xt-clang's calling convention
 (floats in `aed0`..`aed15`; objects from both compilers link together), at about xt-clang's
