@@ -15,7 +15,8 @@
  *   AudioRecord         getCblk, start, stop, unref
  *
  * The model is minimal: one output (handle 1), one input (handle 2), one
- * track and one record, all 48 kHz stereo 16-bit. Other function IDs are
+ * track and one record, each with its stream format (struct stream_format);
+ * so far only the codec's, 48 kHz stereo 16-bit. Other function IDs are
  * answered with AF_INVALID_OPERATION.
  *
  * Transport: each call is an LSF property set. The RPC thread posts it to
@@ -39,7 +40,7 @@ extern IC_Allocator *g_pAllocator;	/* LSF server, lsf.c */
 
 struct af_state g_af = {
 	.master_volume_q12 = 1 << 12,
-	.sampling_rate = PCM_SAMPLE_RATE,
+	.sampling_rate = CODEC_RATE,
 };
 
 #define AF_OUTPUT_HANDLE 1
@@ -60,9 +61,6 @@ struct af_state g_af = {
  */
 SHARE_SRAM static audio_track_cblk_t s_track_cblk;
 SHARE_SRAM static audio_track_cblk_t s_record_cblk;
-
-/* Track buffer size reported to the client: the stream FIFO. */
-#define TRACK_FRAME_COUNT (PCM_FRAME_SAMPLES * STREAM_FIFO_FRAMES)
 
 static uint32_t s_rpc_count, s_param_calls;
 
@@ -274,8 +272,9 @@ params_get(const char *keys, size_t len)
 
 /* ---- control blocks ------------------------------------------------------------ */
 
+/* frame_count: samples per channel in the client's buffer. */
 static void
-cblk_init(audio_track_cblk_t *c, uint32_t frame_count, uint8_t out)
+cblk_init(audio_track_cblk_t *c, const struct stream_format *f, uint32_t frame_count, uint8_t out)
 {
 	memset(c, 0, sizeof(*c));
 	c->frameCount = frame_count;
@@ -283,9 +282,9 @@ cblk_init(audio_track_cblk_t *c, uint32_t frame_count, uint8_t out)
 	c->loopStart = UINT32_MAX;
 	c->loopEnd = UINT32_MAX;
 	c->volumeLR = 1u << 12 << 16 | 1u << 12;	/* unity, 4.12 */
-	c->sampleRate = PCM_SAMPLE_RATE;
-	c->frameSize = PCM_CHANNELS * PCM_SAMPLE_BYTES;
-	c->channels = PCM_CHANNELS;
+	c->sampleRate = f->rate;
+	c->frameSize = stream_channel_count(f) * SAMPLE_BYTES;
+	c->channels = stream_channel_count(f);
 	c->flowControlFlag = 1;
 	c->out = out;
 	c->bufferTimeoutMs = MAX_STARTUP_TIMEOUT_MS;
@@ -332,15 +331,18 @@ create_track(const struct af_createTrack_args *a)
 	 * sharedBuffer is not checked: AudioTrack_createTrack() forwards its own
 	 * `void **sharedBuffer` parameter, the address of a local, never NULL.
 	 */
-	if (a->output != AF_OUTPUT_HANDLE || a->channelCount != PCM_CHANNELS ||
-	    a->sampleRate != PCM_SAMPLE_RATE)
+	const struct stream_format f = codec_format;
+
+	if (a->output != AF_OUTPUT_HANDLE || a->channelCount != (int)stream_channel_count(&f) ||
+	    a->sampleRate != f.rate)
 		return reply_binder(AF_BAD_VALUE, BINDER_INVALID_PORT);
 
 	g_af.track_running = false;
 	g_af.track_muted = false;
 	g_af.track_flush_seq++;
 	g_af.track_alive = true;
-	cblk_init(&s_track_cblk, TRACK_FRAME_COUNT, 1);
+	/* The client's buffer is the stream FIFO. */
+	cblk_init(&s_track_cblk, &f, stream_frame_samples(&f) * STREAM_FIFO_FRAMES, 1);
 	publish_state();
 	return reply_binder(AF_NO_ERROR, TRACK_BINDER);
 }
@@ -349,15 +351,18 @@ static int
 open_record(const struct af_openRecord_args *a)
 {
 	/* The client always receives full stereo frames and picks its channels. */
-	if (a->input != AF_INPUT_HANDLE || a->sampleRate != PCM_SAMPLE_RATE ||
-	    a->channelCount < 1 || a->channelCount > PCM_CHANNELS ||
-	    (a->frameCount != 0 && a->frameCount != PCM_FRAME_SAMPLES))
+	const struct stream_format f = codec_format;
+	const int samples = (int)stream_frame_samples(&f);
+
+	if (a->input != AF_INPUT_HANDLE || a->sampleRate != f.rate ||
+	    a->channelCount < 1 || a->channelCount > (int)stream_channel_count(&f) ||
+	    (a->frameCount != 0 && a->frameCount != samples))
 		return reply_binder(AF_BAD_VALUE, BINDER_INVALID_PORT);
 
 	g_af.record_running = false;
 	capture_stop();
 	g_af.record_alive = true;
-	cblk_init(&s_record_cblk, PCM_FRAME_SAMPLES, 0);
+	cblk_init(&s_record_cblk, &f, samples, 0);
 	publish_state();
 	return reply_binder(AF_NO_ERROR, RECORD_BINDER);
 }
