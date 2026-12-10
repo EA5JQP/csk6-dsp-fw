@@ -6,7 +6,7 @@
 # No BOOT mode needed: the core is caught at the ROM reset vector (DEMCR.VC_CORERESET +
 # AIRCR.SYSRESETREQ), before OpenRTX starts, so the flash loader has a clean core. SWD must
 # be reachable: BOOT mode, or an OpenRTX built with C62_ENABLE_SWD.
-# At the end the DSP diag mirror (AP 0x280BF000..0x280BF140, boot and audio_fw words) is cleared, because Data RAM survives ARM
+# At the end the DSP diag mirror (AP 0x280BF000 up to the last audio_fw word in apps/audio_fw/diag.h) is cleared, because Data RAM survives ARM
 # resets and stale words would look like fresh output; then the ARM is rebooted, so OpenRTX
 # reloads the DSP from flash.
 #
@@ -26,6 +26,11 @@ DSP_ADDR=0x18100000
 SIZE=$(stat -c %s "$IMG")
 # The DSP region is 1 MB (0x100000-0x200000; stock "IFLY" container, OpenRTX copies all of it)
 [ "$SIZE" -le $((0x100000)) ] || { echo "Image too big for the 1 MB DSP partition"; exit 1; }
+
+# Diag mirror to clear: board words from +0, audio_fw words from +0xC0, one per DW_* name.
+DIAG_WORDS=$(sed -n '/enum diag_word/,/DW_COUNT/p' "$PROJECT_ROOT/apps/audio_fw/diag.h" |
+             grep -c '^\s*DW_[A-Z0-9_]*,')
+DIAG_END=$((0xC0 + 4 * DIAG_WORDS))
 
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 # DisableAutoUpdateFW first: never let this older DLL touch the probe firmware.
@@ -70,7 +75,7 @@ sleep 6
 cat > "$TMP/reboot.jlink" <<EOS
 exec DisableAutoUpdateFW
 connect
-$(for o in $(seq 0 4 320); do printf 'w4 0x%X 0\n' $((0x280BF000 + o)); done)
+$(for o in $(seq 0 4 $((DIAG_END - 4))); do printf 'w4 0x%X 0\n' $((0x280BF000 + o)); done)
 w4 0x46100028 0x00007FFF
 w4 0xE000EDFC 0x00000000
 w4 0xE000ED0C 0x05FA0004

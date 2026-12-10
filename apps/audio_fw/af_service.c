@@ -14,10 +14,12 @@
  *   AudioTrack          getCblk, start, stop, flush, mute, pause, unref
  *   AudioRecord         getCblk, start, stop, unref
  *
- * The model is minimal: one output (handle 1), one input (handle 2), one
- * track and one record, each with its stream format (struct stream_format);
- * so far only the codec's, 48 kHz stereo 16-bit. Other function IDs are
- * answered with AF_INVALID_OPERATION.
+ * The model is minimal: one output (handle 1), one track, 48 kHz stereo, and
+ * one record. getInput() picks the record's codec channels from the channel
+ * mask: an input handle each for the left channel (microphone), the right one
+ * (BK4819 RX) and both. openRecord() then sets the rate: 8, 16, 24 or 48 kHz,
+ * resampled here (streams.c). All 16-bit. Other function IDs are answered
+ * with AF_INVALID_OPERATION.
  *
  * Transport: each call is an LSF property set. The RPC thread posts it to
  * af_service_task() (LSF_PROPERTY_CONTEXT_TASK), which runs the handler and
@@ -43,8 +45,10 @@ struct af_state g_af = {
 	.sampling_rate = CODEC_RATE,
 };
 
-#define AF_OUTPUT_HANDLE 1
-#define AF_INPUT_HANDLE  2
+#define AF_OUTPUT_HANDLE      1
+#define AF_INPUT_HANDLE       2	/* both codec channels */
+#define AF_INPUT_LEFT_HANDLE  3	/* microphone */
+#define AF_INPUT_RIGHT_HANDLE 4	/* BK4819 RX */
 #define AF_OBJECT_IFACE  1	/* interface ID of the single track / record */
 
 #define AF_BINDER(property, iface) BINDER_U32(PROPERTY_GROUP_ID_AUDIOFLINGER, (property), (iface))
@@ -347,20 +351,44 @@ create_track(const struct af_createTrack_args *a)
 	return reply_binder(AF_NO_ERROR, TRACK_BINDER);
 }
 
+/* getInput(): the input handle for the codec channels in a channel mask. */
+static uint32_t
+input_handle(uint32_t mask)
+{
+	switch (mask & (AF_CHANNEL_IN_LEFT | AF_CHANNEL_IN_RIGHT)) {
+	case AF_CHANNEL_IN_LEFT:  return AF_INPUT_LEFT_HANDLE;
+	case AF_CHANNEL_IN_RIGHT: return AF_INPUT_RIGHT_HANDLE;
+	default:                  return AF_INPUT_HANDLE;
+	}
+}
+
 static int
 open_record(const struct af_openRecord_args *a)
 {
-	/* The client always receives full stereo frames and picks its channels. */
-	const struct stream_format f = codec_format;
+	struct stream_format f = { .rate = a->sampleRate };
+
+	switch (a->input) {
+	case AF_INPUT_HANDLE:       f.channels = STREAM_STEREO; break;
+	case AF_INPUT_LEFT_HANDLE:  f.channels = STREAM_LEFT;   break;
+	case AF_INPUT_RIGHT_HANDLE: f.channels = STREAM_RIGHT;  break;
+	default: return reply_binder(AF_BAD_VALUE, BINDER_INVALID_PORT);
+	}
+
+	/*
+	 * A stereo record may ask for one channel: the client then receives
+	 * stereo frames and picks its channels, as with ListenAI's firmware.
+	 */
+	const int channels = (int)stream_channel_count(&f);
 	const int samples = (int)stream_frame_samples(&f);
 
-	if (a->input != AF_INPUT_HANDLE || a->sampleRate != f.rate ||
-	    a->channelCount < 1 || a->channelCount > (int)stream_channel_count(&f) ||
+	if (!stream_format_supported(&f) || a->channelCount < 1 || a->channelCount > channels ||
 	    (a->frameCount != 0 && a->frameCount != samples))
 		return reply_binder(AF_BAD_VALUE, BINDER_INVALID_PORT);
 
 	g_af.record_running = false;
 	capture_stop();
+	capture_stream_open(&f);
+	diag_set(DW_RECORD_FORMAT, f.rate | (uint32_t)f.channels << 24);
 	g_af.record_alive = true;
 	cblk_init(&s_record_cblk, &f, samples, 0);
 	publish_state();
@@ -460,7 +488,9 @@ policy_call(const struct af_call_hdr *h, size_t size)
 		/* 0 means "no output". Also asked for each rate/count/latency query. */
 		return reply_u32(size >= sizeof(struct aps_getOutput_args) ? AF_OUTPUT_HANDLE : 0);
 	case IAUDIOPOLICYSERVICE_GETINPUT:
-		return reply_u32(size >= sizeof(struct aps_getInput_args) ? AF_INPUT_HANDLE : 0);
+		if (size < sizeof(struct aps_getInput_args))
+			return reply_u32(0);
+		return reply_u32(input_handle(((const struct aps_getInput_args *)h)->channels));
 	case IAUDIOPOLICYSERVICE_STARTOUTPUT:
 	case IAUDIOPOLICYSERVICE_STOPOUTPUT:
 	case IAUDIOPOLICYSERVICE_RELEASEOUTPUT:
@@ -532,6 +562,7 @@ record_call(const struct af_call_hdr *h)
 	case IAUDIORECORD_GET_CBLK:
 		return reply_u32((uint32_t)&s_record_cblk);
 	case IAUDIORECORD_START:
+		capture_stream_reset();
 		/* Synchronous: OpenRTX accesses ADC01 as soon as this returns. */
 		if (capture_start() != 0) {
 			status = AF_NO_INIT;

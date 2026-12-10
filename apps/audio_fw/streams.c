@@ -9,10 +9,12 @@
  *   0  playback, ARM produces, DSP consumes   (used)
  *   1  playback                               (connected, never used)
  *   3  capture,  DSP produces, ARM consumes
- * Each carries 10 ms stereo frames through a STREAM_FIFO_FRAMES deep FIFO in
- * shared SRAM. The LSF server owns the FIFO protocol: indices in the shared
- * ICStreamShare, plus one URPC message per committed frame to wake the other
- * side.
+ * Each carries 10 ms frames in its stream's format (struct stream_format)
+ * through a STREAM_FIFO_FRAMES deep FIFO in shared SRAM. The LSF server owns
+ * the FIFO protocol: indices in the shared ICStreamShare, plus one URPC
+ * message per committed frame to wake the other side. A record sets the
+ * capture stream's format when it is opened; its codec channels are
+ * resampled from 48 kHz on the way (resampler.c). Playback is 48 kHz stereo.
  *
  * Only the pump thread calls the data-path functions here, so the stream
  * objects need no locking.
@@ -21,6 +23,7 @@
 
 #include "audio_fw.h"
 #include "diag.h"
+#include "resampler.h"
 
 /* ---- stream objects ---------------------------------------------------------- */
 
@@ -54,10 +57,17 @@ stream_frame_samples(const struct stream_format *f)
 	return f->rate / 1000 * FRAME_MS;
 }
 
-static bool
-stream_create(ICStream *obj, int id, uint8_t *fifo, int mode)
+bool
+stream_format_supported(const struct stream_format *f)
 {
-	const struct stream_format *f = &codec_format;
+	return f->rate != 0 && CODEC_RATE % f->rate == 0 &&
+	       resampler_factor_supported(CODEC_RATE / f->rate) && stream_channel_count(f) > 0;
+}
+
+/* Layout of a stream in format f: STREAM_FIFO_FRAMES frames of FRAME_MS. */
+static ICStream_Config
+stream_config(const struct stream_format *f, int mode)
+{
 	ICStream_Config cfg = {
 		.mode = mode,
 		.cellSize = SAMPLE_BYTES,
@@ -68,13 +78,40 @@ stream_create(ICStream *obj, int id, uint8_t *fifo, int mode)
 		.frameCount_InternalBuf = STREAM_FIFO_FRAMES,
 		.apAddrOffset = 0,
 	};
-	size_t bytes = STREAM_FIFO_FRAMES * cfg.sampleCountPerFrame * cfg.channelCount * SAMPLE_BYTES;
+	return cfg;
+}
 
-	if (ICStream_ctor(obj, &cfg, id, fifo, bytes, mode) == NULL)
+static size_t
+stream_fifo_bytes(const ICStream_Config *cfg)
+{
+	return STREAM_FIFO_FRAMES * cfg->sampleCountPerFrame * cfg->channelCount * SAMPLE_BYTES;
+}
+
+static bool
+stream_create(ICStream *obj, int id, uint8_t *fifo, int mode)
+{
+	ICStream_Config cfg = stream_config(&codec_format, mode);
+
+	if (ICStream_ctor(obj, &cfg, id, fifo, stream_fifo_bytes(&cfg), mode) == NULL)
 		return false;
 	/* The ARM reads the share block straight from memory. */
 	xthal_dcache_region_writeback(obj->share, sizeof(struct ICStreamShare));
 	return true;
+}
+
+/*
+ * Give an idle stream a new layout. ICStream_detach() returns this side's
+ * frames and semaphore to the empty state; ICStream_reconfig() rewrites the
+ * shared layout and resets the FIFO, and the ARM reloads it when it opens its
+ * side (csk6_codec.c, refreshStreamLayout()).
+ */
+static void
+stream_relayout(ICStream *obj, uint8_t *fifo, const struct stream_format *f)
+{
+	ICStream_Config cfg = stream_config(f, obj->mode);
+
+	ICStream_detach(obj);
+	ICStream_reconfig(obj, &cfg, fifo, stream_fifo_bytes(&cfg));
 }
 
 int
@@ -98,12 +135,39 @@ streams_wait_connected(void)
 
 /* ---- capture: codec -> ARM ------------------------------------------------- */
 
+static struct stream_format s_cap_format;
+static struct resampler s_cap_rs[CODEC_CHANNELS];	/* per codec channel recorded */
 static uint32_t s_cap_frames, s_cap_drops;
 
+/*
+ * Set the record's format, one that stream_format_supported() accepts. The
+ * service thread calls it while no record runs; the pump, the only other user
+ * of the capture state, has a higher priority and is blocked whenever the
+ * service thread runs.
+ */
+void
+capture_stream_open(const struct stream_format *f)
+{
+	for (unsigned int ch = 0; ch < CODEC_CHANNELS; ch++)
+		resampler_init(&s_cap_rs[ch], RESAMPLER_DECIMATE, CODEC_RATE / f->rate);
+	s_cap_format = *f;
+	stream_relayout(&s_capture, s_fifo_capture, f);
+}
+
+void
+capture_stream_reset(void)
+{
+	for (unsigned int ch = 0; ch < CODEC_CHANNELS; ch++)
+		resampler_reset(&s_cap_rs[ch]);
+}
+
+/* Hand one codec frame to the ARM in the record's format. */
 bool
 capture_stream_put(const int16_t *frame)
 {
 	ICStream *s = &s_capture;
+	const unsigned int count = stream_channel_count(&s_cap_format);
+	unsigned int k = 0;
 	void *slot;
 
 	/*
@@ -118,7 +182,11 @@ capture_stream_put(const int16_t *frame)
 		diag_set(DW_CAP_DROPS, ++s_cap_drops);
 		return false;
 	}
-	memcpy(slot, frame, CODEC_FRAME_BYTES);
+	/* Each recorded codec channel, resampled, into its place in the interleaved frame. */
+	for (unsigned int ch = 0; ch < CODEC_CHANNELS; ch++)
+		if (s_cap_format.channels & 1u << ch)
+			resampler_decimate(&s_cap_rs[ch], frame + ch, CODEC_CHANNELS, CODEC_FRAME_SAMPLES,
+					   (int16_t *)slot + k++, count);
 	ICStream_Producer_releaseFrame(s, slot);	/* writes the frame back from the cache */
 	ICStream_Producer_commitRemote(s);		/* publishes the index, wakes the ARM */
 	diag_set(DW_CAP_FRAMES, ++s_cap_frames);

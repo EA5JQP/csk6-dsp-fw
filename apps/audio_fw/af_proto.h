@@ -239,6 +239,10 @@ struct aps_getInput_rets {
 	int input;
 };
 
+/* aps_getInput_args.channels (AudioSystem.h, audio_channels) */
+#define AF_CHANNEL_IN_LEFT  0x4
+#define AF_CHANNEL_IN_RIGHT 0x8
+
 /* ---- IAudioTrack / IAudioRecord ------------------------------------------ */
 
 enum {

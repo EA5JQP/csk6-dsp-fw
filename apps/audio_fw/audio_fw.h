@@ -127,7 +127,10 @@ unsigned int stream_channel_count(const struct stream_format *f);
 unsigned int stream_frame_samples(const struct stream_format *f);	/* per channel */
 int streams_create(void);			/* before lsf_connect() */
 void streams_wait_connected(void);		/* after the ARM's StreamManager_connect() */
-bool capture_stream_put(const int16_t *frame);	/* false: ARM FIFO full, frame dropped */
+bool stream_format_supported(const struct stream_format *f);	/* 8, 16, 24, 48 kHz */
+void capture_stream_open(const struct stream_format *f);	/* record open, nothing running */
+void capture_stream_reset(void);		/* record start: forget earlier audio */
+bool capture_stream_put(const int16_t *frame);	/* codec frame; false: ARM FIFO full, dropped */
 void playback_render(int16_t *frame);		/* next 10 ms of track audio; NULL discards */
 
 /* ---- capture backend (capture_adc.c | capture_tone.c) ------------------------ */

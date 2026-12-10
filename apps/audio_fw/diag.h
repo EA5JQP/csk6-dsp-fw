@@ -67,6 +67,9 @@ enum diag_word {
 	DW_TRACE_DAC_ISR,	/* +13C DAC callbacks */
 	DW_TRACE_DAC_EVT,	/* +140 last DAC event | last driver result << 16 */
 
+	/* stream formats: rate in Hz | enum stream_channels << 24 */
+	DW_RECORD_FORMAT,	/* +144 set at openRecord */
+
 	DW_COUNT
 };
 

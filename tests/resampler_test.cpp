@@ -104,8 +104,18 @@ TEST_CASE("Resampler rejects unsupported factors", "[resampler]")
 {
     struct resampler r;
     unsigned int factor = GENERATE(0u, 4u, 5u, 8u);
+    REQUIRE_FALSE(resampler_factor_supported(factor));
     REQUIRE(resampler_init(&r, RESAMPLER_DECIMATE, factor) == -1);
     REQUIRE(resampler_init(&r, RESAMPLER_INTERPOLATE, factor) == -1);
+}
+
+TEST_CASE("Resampler accepts factors 1, 2, 3 and 6", "[resampler]")
+{
+    struct resampler r;
+    unsigned int factor = GENERATE(1u, 2u, 3u, 6u);
+    REQUIRE(resampler_factor_supported(factor));
+    REQUIRE(resampler_init(&r, RESAMPLER_DECIMATE, factor) == 0);
+    REQUIRE(resampler_init(&r, RESAMPLER_INTERPOLATE, factor) == 0);
 }
 
 TEST_CASE("Resampler prototypes are linear phase with unity DC gain", "[resampler]")
