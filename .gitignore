@@ -14,7 +14,6 @@ docs/*.pdf
 
 # Local flash dumps and backups (radio-specific, never published)
 backup/
-dist/*/backup_*/
 
 # Per-machine Claude Code MCP config (see docs/jlink.md, section 8)
 .mcp.json

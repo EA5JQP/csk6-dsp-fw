@@ -159,7 +159,8 @@ tools/jlink_diag.sh                                                             
 tools/afw_diag.sh -w 5                                                               # audio words by name
 ```
 
-Stock radios are flashed over the serial cable with `dist/c62-openrtx-dsp/` (backup first).
+Stock radios are flashed over the serial cable with cskburn, after a full flash backup (OpenRTX's
+`platform/targets/c62/README.md`).
 
 CMake options:
 - `AUDIO_FW_TEST_TONE`: test-tone capture and null playback, no codec access. It separates

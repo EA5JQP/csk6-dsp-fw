@@ -189,7 +189,7 @@ Done: OpenRTX's audio runs on `apps/audio_fw` (architecture in `apps/audio_fw/RE
 history and measurements in `STATUS.md`). Working notes for this setup:
 
 - **Build and flash** as in sections 2-3 with `apps/audio_fw` (now the default app of
-  `tools/build_c62.sh` and `tools/build_flash_c62.sh`). Stock radios: `dist/c62-openrtx-dsp/` over the K-plug
+  `tools/build_c62.sh` and `tools/build_flash_c62.sh`). Stock radios: cskburn over the K-plug
   serial cable, each `cskburn` run in a fresh BOOT mode entry, full 4 MB backup first (~12 min
   per read at 115200 baud).
 - **Observe**: the audio_fw diag words start at AP `0x280BF0C0` (`apps/audio_fw/diag.h`); read them

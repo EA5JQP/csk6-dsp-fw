@@ -24,7 +24,8 @@ ARM_SRC=... tools/build_flash_c62.sh [--flash]   # DSP + ARM (podman, OpenRTX ch
 After flashing, **power-cycle the device in NORMAL mode**. With `audio_fw`, the
 OpenRTX console (UART2) shows `DSP ready` and `All services initialized`; the
 DSP's own state is read over SWD (`tools/jlink_diag.sh`, `apps/audio_fw/diag.h`).
-For a stock radio, use `dist/c62-openrtx-dsp/` (backup, flash, restore).
+On a stock radio, back up the whole 4 MiB flash first (OpenRTX's
+`platform/targets/c62/README.md`).
 
 Build options: `APP=<dir under apps/>` (e.g. `hello_world`, `lsf_test`,
 `npu_test`), `DSP_ONLY=1`, `CMAKE_ARGS="-DAUDIO_FW_TEST_TONE=ON -DCSK6_CHIP=CSK6001_MPW"`.
@@ -63,11 +64,8 @@ together). `audio_fw` runs with either compiler.
 3. Flash only the DSP region (`0x100000`), keeping the radio's OpenRTX:
    - over SWD: `JLINK_DIR=~/tools/jlink-venus tools/flash_dsp_jlink.sh build/audio_fw_gcc/venus_cp.bin`
      (`SETUP.md` section 3), then check it with `tools/afw_diag.sh`;
-   - over the serial cable, in BOOT mode (copy the image into `dist/c62-openrtx-dsp/` first):
-     `cd dist/c62-openrtx-dsp && . ./common.sh && boot_mode && cskburn --verify-all 0x100000 venus_cp.bin`.
-
-   On a stock radio use `dist/c62-openrtx-dsp/flash.sh` with `DSP=<image>` (it writes
-   OpenRTX too, after a backup).
+   - over the serial cable, in BOOT mode:
+     `cskburn -s /dev/ttyUSB0 -C 6 -b 115200 -v --verify-all 0x100000 build/audio_fw_gcc/venus_cp.bin`.
 
 Differences from xt-clang: no HiFi4 intrinsics in C and no SIMD vectorization (2-way SIMD
 goes through the toolchain's `hwfp` library, in assembly); `double` is software; GCC
@@ -95,8 +93,8 @@ docs/                J-Link guide, mailbox/IPC investigation, history from hello
 
 ## License
 
-The work in this repository (the c62 board port, `cmake/`, `apps/`, `tools/`,
-`dist/` and the documentation) is licensed under the
+The work in this repository (the c62 board port, `cmake/`, `apps/`, `tools/`
+and the documentation) is licensed under the
 **GNU General Public License v3.0 or later** (`LICENSE`), the same license as
 OpenRTX, whose DSP firmware it is.
 

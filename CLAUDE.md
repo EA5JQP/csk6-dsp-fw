@@ -13,7 +13,7 @@ Installing the toolchains and build images is handled outside this repository. T
 - `git submodule update --init` (`OpenRTX`, EA5JQP fork, branch `c62_dsp`).
 - docker or rootless podman (`DOCKER=` overrides). Every container bind-mounts the repo at the **same absolute path**.
 - A DSP toolchain container (`HIFI4_CONTAINER`, default `hifi4-dev`; image `HIFI4_IMAGE`) with Cadence RI-2021.7 in `$XT_DEVTOOLS` (default `/opt/hifi4`), and a `csk6` container (`CSK6_CONTAINER`, `listenai/csk6`) for the lisa ARM build and cskburn. `tools/create_containers.sh` creates both from existing images.
-- For `tools/build_flash_c62.sh` and `dist/*/`: the image `localhost/openrtx-c62` (`ARM_IMAGE`), an OpenRTX checkout (`ARM_SRC`, required) and a west workspace (`WEST_WS`). The dist images come from the GitHub release `dist-2026-11-25`.
+- For `tools/build_flash_c62.sh`: the image `localhost/openrtx-c62` (`ARM_IMAGE`), an OpenRTX checkout (`ARM_SRC`, required) and a west workspace (`WEST_WS`).
 - Radio link: USB-serial (`/dev/ttyUSB0`) for cskburn; optionally a J-Link (`JLINK_DIR`, `SETUP.md` section 3) and a local `.mcp.json` (`docs/jlink.md` section 8).
 - Optional GNU toolchain: `$XTENSA_GCC_VENUS` or `../xtensa-gcc-venus` (see below).
 
@@ -39,7 +39,7 @@ tools/flash_c62.sh                          # interactive: ARM @0x0, DSP @0x1000
 
 ## The audio firmware
 
-`apps/audio_fw` is the DSP firmware OpenRTX's c62 audio driver runs on (replacing ListenAI's closed image): LSF bring-up, the binder audio services, ADC01 capture and DAC01 playback over ICStreams. Architecture, threads, timing, memory placement and test hooks: `apps/audio_fw/README.md`; project history and measurements: `STATUS.md`. Stock radios are flashed with `dist/c62-openrtx-dsp/` (full flash backup first).
+`apps/audio_fw` is the DSP firmware OpenRTX's c62 audio driver runs on (replacing ListenAI's closed image): LSF bring-up, the binder audio services, ADC01 capture and DAC01 playback over ICStreams. Architecture, threads, timing, memory placement and test hooks: `apps/audio_fw/README.md`; project history and measurements: `STATUS.md`. Stock radios are flashed with cskburn after a full flash backup (OpenRTX's `platform/targets/c62/README.md`).
 
 ## Build system
 
