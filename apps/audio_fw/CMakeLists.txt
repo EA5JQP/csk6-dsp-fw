@@ -27,7 +27,7 @@ endif()
 
 set(AUDIO_FW_SRCS main.c af_service.c streams.c audio_pump.c fault.c ${AUDIO_BACKENDS})
 
-# LSF server (inter-core framework, DSP side), from OpenRTX's vendored copy.
+# LSF server (inter-core framework, DSP side), from third_party/lsf.
 include(${SDK_PATH}/cmake/lsf_sources.cmake)
 
 target_sources(${PROJECT_NAME} PRIVATE ${AUDIO_FW_SRCS} ${LSF_SRCS})

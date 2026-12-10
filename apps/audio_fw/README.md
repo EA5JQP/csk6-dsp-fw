@@ -33,7 +33,7 @@ enabled (2026-11-15) the debug radio shows no codec FIFO glitches and no playbac
   address identically. Indices sit in shared memory; one URPC message per committed frame wakes
   the other side.
 - **The LSF server** (inter-core framework) is ListenAI's code, compiled unmodified from
-  OpenRTX's tree (`OpenRTX/platform/targets/c62/modules/lib/lsf/lsf_server`). This firmware
+  the submodule `third_party/lsf/lsf_server` (OpenRTX's mirror of ListenAI's LSF module). This firmware
   supplies everything above it.
 
 ## 2. Modules

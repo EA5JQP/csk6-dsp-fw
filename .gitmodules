@@ -1,4 +1,4 @@
-[submodule "OpenRTX"]
-	path = OpenRTX
-	url = https://github.com/EA5JQP/OpenRTX.git
-	branch = c62_dsp
+[submodule "third_party/lsf"]
+	path = third_party/lsf
+	url = https://github.com/OpenRTX/listenai-modules-lsf.git
+	branch = openrtx-c62

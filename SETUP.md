@@ -32,8 +32,7 @@ podman exec -w $R hifi4-dev bash -c "rm -rf build/$APP &&
 
 Apps: `hello_world` (diag counters), `npu_test`, `lsf_test` (LSF server bring-up,
 milestone 1 of a DSP image compatible with OpenRTX's LSF audio client).
-`lsf_test` compiles the LSF server from
-`OpenRTX/platform/targets/c62/modules/lib/lsf/lsf_server/src`.
+`lsf_test` compiles the LSF server from `third_party/lsf/lsf_server/src`.
 `tools/build_c62.sh` does the same.
 
 ## 3. Flash the DSP over J-Link (fully automated, no serial adapter)

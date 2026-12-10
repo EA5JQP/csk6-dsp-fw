@@ -3,7 +3,7 @@
 Base project for writing software for the HiFi4 DSP ("CP") of the ListenAI CSK6
 on the c62 board. It is ListenAI's `hifi4-base` SDK (XOS, BSP, drivers, URPC,
 logging) plus a board port that produces an image the c62 ARM firmware
-(OpenRTX, submodule) can load and boot.
+(OpenRTX) can load and boot.
 
 Its main application is **`apps/audio_fw`**, an open replacement for ListenAI's
 closed DSP audio firmware that OpenRTX's c62 audio driver runs on unmodified
@@ -12,7 +12,7 @@ closed DSP audio firmware that OpenRTX's c62 audio driver runs on unmodified
 ## Quick start
 
 ```bash
-git submodule update --init      # OpenRTX (ARM firmware, branch c62_dsp)
+git submodule update --init      # third_party/lsf (ListenAI's LSF, OpenRTX mirror)
 tools/build_c62.sh               # apps/audio_fw -> build/audio_fw/venus_cp.bin, ./dsp_firmware.bin
 ```
 
@@ -90,7 +90,7 @@ apps/<app>/          one CP application per directory (CMake project)
 boards/c62/          boot header + linker script + entry.S + diag helpers
 cmake/sdk.cmake      stand-in for ListenAI's (unavailable) cmake/sdk.py tooling
 modules/             vendor SDK libraries: xos, bsp, driver, debug(dbg), urpc, opicpy
-OpenRTX/             [submodule] ARM firmware that loads/boots the DSP
+third_party/         luna (NPU library); lsf [submodule]: LSF inter-core framework
 tools/               DSP build script; J-Link flash and diag helpers (see docs/jlink.md)
 docs/                J-Link guide, mailbox/IPC investigation, history from helloworld_c62dsp
 ```
@@ -110,7 +110,7 @@ Third-party code keeps its own license and copyright notices:
 | `modules/debug` tinyprintf | LGPL-2.1-or-later |
 | `modules/xos` (Cadence XOS) | MIT-style, see the file headers |
 | `third_party/luna` (ListenAI `libluna.a`) | Apache-2.0, `third_party/luna/LICENSE` |
-| `OpenRTX` (submodule; LSF sources compiled into some apps) | its own licenses (GPL-3.0 and others, `OpenRTX/LICENSES/`) |
+| `third_party/lsf` (submodule: OpenRTX/listenai-modules-lsf, ListenAI's LSF module, mirrored by OpenRTX and also used by OpenRTX's c62 target; `lsf_server` is compiled into `audio_fw` and `lsf_test`) | no license file upstream, as in OpenRTX's own use |
 
 The CSK6011B datasheet referenced in `docs/` is not redistributed here; it is
 available from ListenAI's documentation center (<https://docs.listenai.com>).

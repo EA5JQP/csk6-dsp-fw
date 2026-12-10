@@ -4,13 +4,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-A base for writing firmware for the HiFi4 DSP ("CP", Xtensa core `venus_hifi4`, RTOS XOS) of the ListenAI CSK6 on the c62 board. It is ListenAI's `hifi4-base` SDK (first commit = untouched vendor import) plus a c62 board port taken from the earlier `../helloworld_c62dsp` project. The ARM side ("AP", Cortex-M33, Zephyr/OpenRTX) lives in the `OpenRTX` submodule (branch `c62_dsp`). It embeds the DSP image, loads it into PSRAM and boots the CP.
+A base for writing firmware for the HiFi4 DSP ("CP", Xtensa core `venus_hifi4`, RTOS XOS) of the ListenAI CSK6 on the c62 board. It is ListenAI's `hifi4-base` SDK (first commit = untouched vendor import) plus a c62 board port taken from the earlier `../helloworld_c62dsp` project. The ARM side ("AP", Cortex-M33, Zephyr/OpenRTX) is built from OpenRTX (branch `Retevis-c62`); it loads the DSP image from flash `0x100000` into PSRAM and boots the CP.
 
 ## Environment the scripts expect
 
 Installing the toolchains and build images is handled outside this repository. The scripts in `tools/` only expect:
 
-- `git submodule update --init` (`OpenRTX`, EA5JQP fork, branch `c62_dsp`).
+- `git submodule update --init` (`third_party/lsf`: OpenRTX/listenai-modules-lsf, branch `openrtx-c62`, ListenAI's LSF module).
 - docker or rootless podman (`DOCKER=` overrides). Every container bind-mounts the repo at the **same absolute path**.
 - A DSP toolchain container (`HIFI4_CONTAINER`, default `hifi4-dev`) with Cadence RI-2021.7 in `$XT_DEVTOOLS` (default `/opt/hifi4`).
 - cskburn for flashing over serial. The ARM firmware (OpenRTX) is built and flashed from its own repository.
@@ -67,7 +67,7 @@ See `docs/jlink.md`. A `jlink` MCP server can be configured in a local, git-igno
 
 ## Known issues and pitfalls
 
-- `docs/history/milestone1-mailbox-ipc-issues.md`: obsolete, kept for history. On this base `apps/lsf_test` runs `lsf_init()` + `lsf_connect()` and the OpenRTX ARM side prints `DSP synced` (see `SETUP.md` section 8). The old failures were not mailbox problems. Two traps for any new c62 DSP app: (1) `entry.S` must zero the 16 bytes below `__stack`, otherwise the first register-window overflow (3rd nested `call8`) faults inside `_WindowOverflow8` and the CP hangs; (2) never call `CLOG*` without `logInit()`, build with `-DCLOG_LEVEL=0` instead. LSF (`lsf_*`) is not part of this SDK; `apps/lsf_test` compiles OpenRTX's vendored `lsf_server`. Only URPC is in `modules/urpc`.
+- `docs/history/milestone1-mailbox-ipc-issues.md`: obsolete, kept for history. On this base `apps/lsf_test` runs `lsf_init()` + `lsf_connect()` and the OpenRTX ARM side prints `DSP synced` (see `SETUP.md` section 8). The old failures were not mailbox problems. Two traps for any new c62 DSP app: (1) `entry.S` must zero the 16 bytes below `__stack`, otherwise the first register-window overflow (3rd nested `call8`) faults inside `_WindowOverflow8` and the CP hangs; (2) never call `CLOG*` without `logInit()`, build with `-DCLOG_LEVEL=0` instead. LSF (`lsf_*`) is not part of this SDK; `apps/lsf_test` and `apps/audio_fw` compile its `lsf_server` from `third_party/lsf`. Only URPC is in `modules/urpc`.
 - `docs/helloworld-status.md`: history of the previous project (VECBASE bootstrap order, UART pinctrl on the ARM side, `-O2`/`-Os` dead-code elimination of benchmark loops: use `volatile` results and runtime seeds such as `xos_get_ccount()`).
 - The SDK libraries log too (`ADC_PDM_Initialize` etc.): an app without `logInit()` must build them with `CLOG_LEVEL=0` as well (see `apps/audio_fw/CMakeLists.txt`, `foreach(lib xos dbg bsp driver opicpy urpc)`), or the first driver log line blocks the calling thread.
 - An ARM reboot while the DSP streams leaves one unread CP->AP mailbox message (`REG_CP_MAILBOX_IRQ`, `0x46100028`, write-1-to-clear); OpenRTX enables its mailbox interrupt before it has a handler and hangs in `Default_Handler` until a power cycle. `modules/urpc/src/urpc_mbox_server.c` withdraws an unread message after 20 ms, and `tools/flash_dsp_jlink.sh` clears it before rebooting.

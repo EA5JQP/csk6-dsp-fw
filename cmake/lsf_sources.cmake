@@ -1,13 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 EA5JQP
 # LSF server sources (ListenAI's inter-core framework, DSP side), compiled from
-# OpenRTX's vendored copy. Sets LSF_SERVER_DIR (include dir), LSF_SRCS,
+# the submodule third_party/lsf (OpenRTX/listenai-modules-lsf, the same code
+# OpenRTX's c62 target builds its LSF client from). Sets LSF_SERVER_DIR (include dir), LSF_SRCS,
 # LSF_COMPILE_OPTIONS (extra options for LSF_SRCS) and LSF_COMPAT_DIR: put it
 # first on the include path (BEFORE) so that <xtensa/xos.h> is the SDK's XOS,
 # not the toolchain's.
 #
 # With the GNU toolchain the sources are compiled from a patched copy in the
-# build tree (the OpenRTX submodule stays untouched). Two constructs only
+# build tree (the submodule stays untouched). Two constructs only
 # Cadence's compiler accepts:
 #  - `} __attribute__((aligned(N))) head, __attribute__((aligned(N))) tail;`
 #    (fifo.h, mpoolq.h): GCC rejects an attribute before a later declarator.
@@ -19,7 +20,10 @@
 # XosMsgQueue; xt-clang happens to align such arrays, GCC doesn't (the first
 # 16-bit store faulted). They get an explicit alignment.
 
-set(_lsf_src ${SDK_PATH}/OpenRTX/platform/targets/c62/modules/lib/lsf/lsf_server/src)
+set(_lsf_src ${SDK_PATH}/third_party/lsf/lsf_server/src)
+if(NOT EXISTS ${_lsf_src})
+    message(FATAL_ERROR "LSF sources missing: run 'git submodule update --init'")
+endif()
 
 if(XTENSA_TOOLCHAIN STREQUAL "gcc")
     set(LSF_SERVER_DIR ${CMAKE_BINARY_DIR}/lsf_server_gcc)

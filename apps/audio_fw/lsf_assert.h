@@ -6,7 +6,7 @@
  * Forced into every LSF server source (CMakeLists.txt, -include) so that its
  * IC_ASSERT reports through fault.c instead of spinning silently in
  * `while (1);` (ic_common.h). The LSF sources are compiled unmodified from
- * OpenRTX's tree: ic_common.h is included here first, its include guard then
+ * third_party/lsf: ic_common.h is included here first, its include guard then
  * keeps the original definition from coming back.
  */
 #ifndef LSF_ASSERT_H

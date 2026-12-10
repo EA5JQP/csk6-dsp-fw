@@ -6,7 +6,7 @@ include(${SDK_PATH}/cmake/sdk.cmake)
 project(venus_cp)
 add_binary_target(${PROJECT_NAME})
 
-# LSF server (inter-core framework, DSP side) from OpenRTX's vendored copy.
+# LSF server (inter-core framework, DSP side) from third_party/lsf.
 include(${SDK_PATH}/cmake/lsf_sources.cmake)
 
 target_sources(${PROJECT_NAME} PRIVATE main.c ${LSF_SRCS})

@@ -1,7 +1,6 @@
 .vscode
 .flexlmrc
 build/
-OpenRTX/build/
 *.bin
 *.elf
 *.map
