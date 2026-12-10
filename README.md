@@ -91,7 +91,8 @@ boards/c62/          boot header + linker script + entry.S + diag helpers
 cmake/sdk.cmake      stand-in for ListenAI's (unavailable) cmake/sdk.py tooling
 modules/             vendor SDK libraries: xos, bsp, driver, debug(dbg), urpc, opicpy
 third_party/         luna (NPU library); lsf [submodule]: LSF inter-core framework
-tools/               DSP build script; J-Link flash and diag helpers (see docs/jlink.md)
+tools/               DSP build script; resampler filter generator; J-Link flash and diag helpers
+                     (see docs/jlink.md)
 docs/                J-Link guide, mailbox/IPC investigation, history from helloworld_c62dsp
 ```
 
