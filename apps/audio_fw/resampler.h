@@ -16,6 +16,7 @@
 #ifndef RESAMPLER_H
 #define RESAMPLER_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -39,6 +40,14 @@ struct resampler {
 	uint8_t phase;		/* decimator: inputs since the last output */
 	float hist[2 * RESAMPLER_TAPS_MAX];
 };
+
+/**
+ * Whether a factor is supported.
+ *
+ * @param factor: ratio between 48 kHz and the stream rate.
+ * @return true for 1, 2, 3 and 6.
+ */
+bool resampler_factor_supported(unsigned int factor);
 
 /**
  * Set up a resampler and clear its history.

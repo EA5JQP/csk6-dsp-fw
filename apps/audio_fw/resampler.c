@@ -37,6 +37,12 @@ push(struct resampler *r, int16_t sample)
 	r->hist[r->pos + r->hlen] = sample;
 }
 
+bool
+resampler_factor_supported(unsigned int factor)
+{
+	return factor == 1 || factor == 2 || factor == 3 || factor == 6;
+}
+
 int
 resampler_init(struct resampler *r, enum resampler_mode mode, unsigned int factor)
 {

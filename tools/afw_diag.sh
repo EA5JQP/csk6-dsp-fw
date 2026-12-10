@@ -45,7 +45,7 @@ read_once() {
                 if (nw && !(nm[i] in sel)) continue
                 v = w[i + 1]
                 # bit fields and codes in hex, counters in decimal
-                if (nm[i] ~ /^state$|gains|faults|volume|withdrawn|_err$|code|info|evt|binder|result/)
+                if (nm[i] ~ /^state$|gains|faults|volume|withdrawn|_err$|code|info|evt|binder|result|format/)
                     printf " %s=%s", nm[i], v
                 else
                     printf " %s=%d", nm[i], strtonum("0x" v)
