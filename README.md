@@ -13,12 +13,16 @@ closed DSP audio firmware that OpenRTX's c62 audio driver runs on unmodified
 
 ```bash
 git submodule update --init      # OpenRTX (ARM firmware, branch c62_dsp)
-tools/create_containers.sh       # one-time: hifi4-dev (Xtensa toolchain) + csk6 (Zephyr/lisa),
-                                 # from existing images (not built here)
-tools/build_c62.sh               # DSP app (apps/audio_fw) + ARM firmware
-tools/flash_c62.sh               # flash both over serial, then picocom
-ARM_SRC=... tools/build_flash_c62.sh [--flash]   # DSP + ARM (podman, OpenRTX checkout) joined
-                                 # into one image; --flash burns it in one run
+tools/build_c62.sh               # apps/audio_fw -> build/audio_fw/venus_cp.bin, ./dsp_firmware.bin
+```
+
+`tools/build_c62.sh` runs in the `hifi4-dev` container (Cadence toolchain, image not
+built here; `SETUP.md` section 1). The image goes at flash offset `0x100000`, next to
+OpenRTX at `0x0` (OpenRTX's `platform/targets/c62/README.md`); to write only the DSP
+region over the serial cable, in BOOT mode:
+
+```bash
+cskburn -s /dev/ttyUSB0 -C 6 -b 115200 -v --verify-all 0x100000 dsp_firmware.bin
 ```
 
 After flashing, **power-cycle the device in NORMAL mode**. With `audio_fw`, the
@@ -28,7 +32,7 @@ On a stock radio, back up the whole 4 MiB flash first (OpenRTX's
 `platform/targets/c62/README.md`).
 
 Build options: `APP=<dir under apps/>` (e.g. `hello_world`, `lsf_test`,
-`npu_test`), `DSP_ONLY=1`, `CMAKE_ARGS="-DAUDIO_FW_TEST_TONE=ON -DCSK6_CHIP=CSK6001_MPW"`.
+`npu_test`), `CMAKE_ARGS="-DAUDIO_FW_TEST_TONE=ON -DCSK6_CHIP=CSK6001_MPW"`.
 
 ## Building with the GNU toolchain (xtensa-gcc-venus)
 
@@ -87,7 +91,7 @@ boards/c62/          boot header + linker script + entry.S + diag helpers
 cmake/sdk.cmake      stand-in for ListenAI's (unavailable) cmake/sdk.py tooling
 modules/             vendor SDK libraries: xos, bsp, driver, debug(dbg), urpc, opicpy
 OpenRTX/             [submodule] ARM firmware that loads/boots the DSP
-tools/               build, flash and container scripts; J-Link helpers (see docs/jlink.md)
+tools/               DSP build script; J-Link flash and diag helpers (see docs/jlink.md)
 docs/                J-Link guide, mailbox/IPC investigation, history from helloworld_c62dsp
 ```
 

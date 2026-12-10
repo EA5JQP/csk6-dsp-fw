@@ -92,7 +92,7 @@ its own J-Link build that includes the CSK6 ("Venus") support **[doc]**:
 ~/.listenai/lisa-zephyr/packages/node_modules/@binary/gcc-arm-none-eabi-9/binary/bin/
 ```
 
-In this project lisa lives in the `csk6` container. To use that J-Link build on the
+lisa ships in ListenAI's `listenai/csk6` image (a container named `csk6` below). To use that J-Link build on the
 host (preferred, because USB passthrough into Docker is fiddly), copy it out once:
 
 ```bash
@@ -108,16 +108,6 @@ ls ~/tools/jlink-venus/Devices 2>/dev/null
 
 ## 4. Fast flash loop
 
-### ARM image via lisa (inside the container)
-The container needs the probe: add `--device /dev/bus/usb` (or `--privileged`) to the
-`csk6` `docker run` in `tools/create_containers.sh` and recreate it. Then:
-
-```bash
-docker exec -w $PWD/OpenRTX csk6 lisa zep flash --runner jlink      # [doc] command, [untested] on c62
-```
-
-No BOOT mode and no power cycle: J-Link resets the chip after programming.
-
 ### Both images from the host with JLinkExe [untested]
 Once the `jlink-venus` device name (`<VENUS_DEVICE>`) is known. The flash base is
 `0x18000000` **[local]** (see §9):
@@ -127,15 +117,15 @@ Once the `jlink-venus` device name (`<VENUS_DEVICE>`) is known. The flash base i
 //   ~/tools/jlink-venus/JLinkExe -device <VENUS_DEVICE> -if SWD -speed 1000 -autoconnect 1 -CommandFile flash_c62.jlink
 r
 h
-loadfile OpenRTX/build/zephyr/zephyr.hex
+loadfile <OpenRTX build>/zephyr/zephyr.hex
 loadbin dsp_firmware.bin, 0x18100000
 r
 g
 qc
 ```
 
-`tools/flash_c62.sh` currently writes ARM @ `0x0` and DSP @ `0x100000` as **flash
-offsets** (cskburn). `loadbin` needs the **CPU address**, so it's offset + `0x18000000`.
+cskburn writes ARM @ `0x0` and DSP @ `0x100000` as **flash
+offsets**. `loadbin` needs the **CPU address**, so it's offset + `0x18000000`.
 
 ### Connecting when the firmware breaks SWD
 If the application remuxes the SWD pins or sleeps, J-Link can't attach once the firmware runs.
