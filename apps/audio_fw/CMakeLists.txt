@@ -25,7 +25,8 @@ else()
     set(AUDIO_BACKENDS capture_adc.c playback_dac.c)
 endif()
 
-set(AUDIO_FW_SRCS main.c af_service.c streams.c audio_pump.c fault.c ${AUDIO_BACKENDS})
+set(AUDIO_FW_SRCS main.c af_service.c streams.c audio_pump.c fault.c resampler.c
+    resampler_taps.c ${AUDIO_BACKENDS})
 
 # LSF server (inter-core framework, DSP side), from third_party/lsf.
 include(${SDK_PATH}/cmake/lsf_sources.cmake)
