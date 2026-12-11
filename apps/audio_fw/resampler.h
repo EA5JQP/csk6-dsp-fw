@@ -32,13 +32,14 @@ enum resampler_mode {
 };
 
 struct resampler {
-	const float *taps;	/* low-pass prototype, NULL for factor 1 */
-	uint16_t ntaps;
-	uint16_t hlen;		/* history length: ntaps, or ntaps / factor */
+	const float *taps;	/* resampler_dec_N or resampler_int_N, NULL for factor 1 */
+	uint16_t len;		/* taps per dot product (one filter copy) */
+	uint16_t shifted;	/* offset of the shifted copies in taps */
+	uint16_t hlen;		/* history length: the prototype's, or a branch's */
 	uint16_t pos;		/* newest sample in hist[pos] and hist[pos + hlen] */
 	uint8_t factor;
 	uint8_t phase;		/* decimator: inputs since the last output */
-	float hist[2 * RESAMPLER_TAPS_MAX];
+	RESAMPLER_ALIGNED float hist[RESAMPLER_HIST];
 };
 
 /**

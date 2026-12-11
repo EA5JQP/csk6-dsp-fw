@@ -88,6 +88,54 @@ HEADER = """/*
 """
 
 
+def padded_length(n):
+    """Length of an aligned copy of an n-tap filter: room for the one-sample
+    shift, rounded up to an even count (8 bytes)."""
+    return (n + 2) & ~1
+
+
+def aligned_pair(filt, length):
+    """The filter twice, `length` taps each: as it is, then shifted right by
+    one sample (a zero first), zero-padded. The resampler starts every dot
+    product at an even history index, x = hist[pos & ~1], and takes the
+    shifted copy when pos is odd, so both operands are 8-byte aligned (2-way
+    SIMD loads)."""
+    plain = filt + [0.0] * (length - len(filt))
+    shifted = [0.0] + filt + [0.0] * (length - len(filt) - 1)
+    return plain, shifted
+
+
+def decimator_table(taps):
+    plain, shifted = aligned_pair(taps, padded_length(len(taps)))
+    return plain + shifted
+
+
+def interpolator_table(factor, taps):
+    """Branch p (taps p, p + factor, ...) times factor, the gain that makes up
+    for the zeros the interpolator does not insert: all plain copies, then all
+    shifted ones."""
+    length = padded_length(len(taps) // factor)
+    pairs = [aligned_pair([t * factor for t in taps[p::factor]], length) for p in range(factor)]
+    return [t for plain, _ in pairs for t in plain] + [t for _, shifted in pairs for t in shifted]
+
+
+def history_length(designs):
+    """Floats of history a resampler needs: 2 hlen written, and read from
+    (pos & ~1) up to padded_length taps, with pos < hlen."""
+    need = 0
+    for f, taps in designs:
+        for hlen in (len(taps), len(taps) // f):
+            need = max(need, 2 * hlen, hlen - 1 + padded_length(hlen))
+    return (need + 1) & ~1
+
+
+def write_array(c, name, size, values):
+    c.write("\nRESAMPLER_ALIGNED const float %s[%s] = {\n" % (name, size))
+    for i in range(0, len(values), 4):
+        c.write("\t" + " ".join("%.9e," % v for v in values[i:i + 4]) + "\n")
+    c.write("};\n")
+
+
 def main():
     if len(sys.argv) != 2:
         print("usage: gen_resampler_taps.py <output directory>", file=sys.stderr)
@@ -100,11 +148,24 @@ def main():
         h.write(header)
         h.write("#ifndef RESAMPLER_TAPS_H\n#define RESAMPLER_TAPS_H\n\n")
         h.write('#ifdef __cplusplus\nextern "C" {\n#endif\n\n')
+        h.write("#define RESAMPLER_ALIGNED __attribute__((aligned(8)))\n\n")
+        h.write("/*\n"
+                " * resampler_taps_N: the prototype, N_TAPS long.\n"
+                " * resampler_dec_N: the decimator's prototype, plain then shifted by one\n"
+                " *   sample, DEC_LEN taps each.\n"
+                " * resampler_int_N: the interpolator's N branches times N, all plain then\n"
+                " *   all shifted, INT_LEN taps each.\n"
+                " * RESAMPLER_HIST: history floats a resampler needs.\n"
+                " */\n")
         for f, taps in designs:
             h.write("#define RESAMPLER_TAPS_%d %d\n" % (f, len(taps)))
-        h.write("#define RESAMPLER_TAPS_MAX %d\n\n" % max(len(t) for _, t in designs))
+            h.write("#define RESAMPLER_DEC_LEN_%d %d\n" % (f, padded_length(len(taps))))
+            h.write("#define RESAMPLER_INT_LEN_%d %d\n" % (f, padded_length(len(taps) // f)))
+        h.write("#define RESAMPLER_HIST %d\n\n" % history_length(designs))
         for f, _ in designs:
             h.write("extern const float resampler_taps_%d[RESAMPLER_TAPS_%d];\n" % (f, f))
+            h.write("extern const float resampler_dec_%d[2 * RESAMPLER_DEC_LEN_%d];\n" % (f, f))
+            h.write("extern const float resampler_int_%d[2 * %d * RESAMPLER_INT_LEN_%d];\n" % (f, f, f))
         h.write('\n#ifdef __cplusplus\n}\n#endif\n')
         h.write("\n#endif /* RESAMPLER_TAPS_H */\n")
 
@@ -112,10 +173,10 @@ def main():
         c.write(header)
         c.write('#include "resampler_taps.h"\n')
         for f, taps in designs:
-            c.write("\nconst float resampler_taps_%d[RESAMPLER_TAPS_%d] = {\n" % (f, f))
-            for i in range(0, len(taps), 4):
-                c.write("\t" + " ".join("%.9e," % t for t in taps[i:i + 4]) + "\n")
-            c.write("};\n")
+            write_array(c, "resampler_taps_%d" % f, "RESAMPLER_TAPS_%d" % f, taps)
+            write_array(c, "resampler_dec_%d" % f, "2 * RESAMPLER_DEC_LEN_%d" % f, decimator_table(taps))
+            write_array(c, "resampler_int_%d" % f, "2 * %d * RESAMPLER_INT_LEN_%d" % (f, f),
+                        interpolator_table(f, taps))
     return 0
 
 

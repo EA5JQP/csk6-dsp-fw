@@ -14,14 +14,36 @@
 extern "C" {
 #endif
 
+#define RESAMPLER_ALIGNED __attribute__((aligned(8)))
+
+/*
+ * resampler_taps_N: the prototype, N_TAPS long.
+ * resampler_dec_N: the decimator's prototype, plain then shifted by one
+ *   sample, DEC_LEN taps each.
+ * resampler_int_N: the interpolator's N branches times N, all plain then
+ *   all shifted, INT_LEN taps each.
+ * RESAMPLER_HIST: history floats a resampler needs.
+ */
 #define RESAMPLER_TAPS_2 82
+#define RESAMPLER_DEC_LEN_2 84
+#define RESAMPLER_INT_LEN_2 42
 #define RESAMPLER_TAPS_3 123
+#define RESAMPLER_DEC_LEN_3 124
+#define RESAMPLER_INT_LEN_3 42
 #define RESAMPLER_TAPS_6 240
-#define RESAMPLER_TAPS_MAX 240
+#define RESAMPLER_DEC_LEN_6 242
+#define RESAMPLER_INT_LEN_6 42
+#define RESAMPLER_HIST 482
 
 extern const float resampler_taps_2[RESAMPLER_TAPS_2];
+extern const float resampler_dec_2[2 * RESAMPLER_DEC_LEN_2];
+extern const float resampler_int_2[2 * 2 * RESAMPLER_INT_LEN_2];
 extern const float resampler_taps_3[RESAMPLER_TAPS_3];
+extern const float resampler_dec_3[2 * RESAMPLER_DEC_LEN_3];
+extern const float resampler_int_3[2 * 3 * RESAMPLER_INT_LEN_3];
 extern const float resampler_taps_6[RESAMPLER_TAPS_6];
+extern const float resampler_dec_6[2 * RESAMPLER_DEC_LEN_6];
+extern const float resampler_int_6[2 * 6 * RESAMPLER_INT_LEN_6];
 
 #ifdef __cplusplus
 }

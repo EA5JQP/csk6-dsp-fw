@@ -36,6 +36,10 @@ target_sources(${PROJECT_NAME} PRIVATE ${AUDIO_FW_SRCS} ${LSF_SRCS})
 # warnings come from inline functions in the SDK headers (venus_cp.h).
 set_source_files_properties(${AUDIO_FW_SRCS} PROPERTIES
     COMPILE_OPTIONS "-Wall;-Wextra;-Wno-unused-parameter")
+# The resampler's dot products are the pump's main load: optimize for speed
+# (the rest of the firmware is built for size, -Os, by sdk.cmake).
+set_source_files_properties(resampler.c PROPERTIES
+    COMPILE_OPTIONS "-Wall;-Wextra;-Wno-unused-parameter;-O2")
 
 # <xtensa/xos.h> must resolve to the SDK's XOS, not the toolchain's.
 target_include_directories(${PROJECT_NAME} BEFORE PRIVATE ${LSF_COMPAT_DIR})
@@ -47,6 +51,15 @@ set_source_files_properties(${LSF_SRCS} PROPERTIES
     COMPILE_OPTIONS "-include;xos.h;-include;lsf_assert.h;${LSF_COMPILE_OPTIONS}")
 
 target_link_libraries(${PROJECT_NAME} PRIVATE xos dbg bsp driver opicpy urpc)
+
+# GCC doesn't vectorize for the HiFi4: the resampler's dot products use the
+# toolchain's 2-way SIMD hwfp_vdot() (xtensa-gcc-venus). xt-clang builds the
+# portable C loop (about 25% slower, apps/audio_fw/README.md section 4).
+if(XTENSA_TOOLCHAIN STREQUAL "gcc")
+    include(${XTENSA_GCC_SUPPORT}/cmake/hwfp.cmake)
+    target_link_libraries(${PROJECT_NAME} PRIVATE hwfp)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE RESAMPLER_HWFP=1)
+endif()
 
 if(AUDIO_FW_TEST_TONE)
     target_compile_definitions(${PROJECT_NAME} PRIVATE AUDIO_FW_TEST_TONE=1)
