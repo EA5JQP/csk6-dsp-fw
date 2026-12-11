@@ -39,6 +39,11 @@
 #include "lsf.h"
 #include "xos_thread.h"
 
+#ifdef AUDIO_FW_RESAMPLER_BENCH
+#include "diag.h"
+#include "resampler.h"
+#endif
+
 #define STACK(name, bytes) static __attribute__((aligned(16))) uint8_t name[XCHAL_TOTAL_SA_SIZE + (bytes)]
 
 STACK(s_pump_stack, 0x1000);
@@ -55,6 +60,130 @@ stage(uint32_t n)
 {
 	c62_diag0(0x2A000000u | n);
 }
+
+#ifdef AUDIO_FW_RESAMPLER_BENCH
+/*
+ * Test hook: check each resampler against a double-precision reference, time
+ * it on 10 ms of one channel, as the pump runs it (stride 2 on the codec
+ * side), and publish the results (diag.h). Runs once in
+ * the bring-up thread, before any audio; the input changes per boot, so no
+ * call can be optimized away.
+ */
+#define BENCH_RUNS 16
+
+static int16_t s_bench_codec[CODEC_FRAME_VALUES];
+static int16_t s_bench_stream[CODEC_FRAME_SAMPLES];
+static int16_t s_bench_out[CODEC_FRAME_VALUES];
+
+/* Rounded and saturated like the resampler's output. */
+static int32_t
+bench_pcm(double v)
+{
+	v += v >= 0.0 ? 0.5 : -0.5;
+	return v >= 32767.0 ? 32767 : v <= -32768.0 ? -32768 : (int32_t)v;
+}
+
+static uint32_t
+bench_error(int32_t got, double want)
+{
+	int32_t d = got - bench_pcm(want);
+
+	return (uint32_t)(d < 0 ? -d : d);
+}
+
+/*
+ * One call of each resampler from a fresh state against the direct form, in
+ * double, from the prototype (resampler.c's header): the largest difference.
+ */
+static uint32_t
+bench_check(unsigned int factor, const float *taps, unsigned int ntaps)
+{
+	static struct resampler r;
+	const unsigned int hlen = ntaps / factor;
+	const size_t stream_samples = CODEC_FRAME_SAMPLES / factor;
+	uint32_t worst = 0;
+
+	resampler_init(&r, RESAMPLER_DECIMATE, factor);
+	resampler_decimate(&r, s_bench_codec, CODEC_CHANNELS, CODEC_FRAME_SAMPLES, s_bench_out, 1);
+	for (size_t j = 0; j < stream_samples; j++) {
+		const size_t n = j * factor + factor - 1;	/* newest input of output j */
+		double acc = 0.0;
+
+		for (size_t k = 0; k < ntaps && k <= n; k++)
+			acc += (double)taps[k] * s_bench_codec[(n - k) * CODEC_CHANNELS];
+		uint32_t e = bench_error(s_bench_out[j], acc);
+		worst = e > worst ? e : worst;
+	}
+
+	resampler_init(&r, RESAMPLER_INTERPOLATE, factor);
+	resampler_interpolate(&r, s_bench_codec, CODEC_CHANNELS, stream_samples, s_bench_out, 1);
+	for (size_t i = 0; i < stream_samples; i++) {
+		for (unsigned int p = 0; p < factor; p++) {
+			double acc = 0.0;
+
+			for (size_t k = 0; k < hlen && k <= i; k++)
+				acc += (double)taps[p + k * factor] *
+				       s_bench_codec[(i - k) * CODEC_CHANNELS];
+			uint32_t e = bench_error(s_bench_out[i * factor + p], acc * factor);
+			worst = e > worst ? e : worst;
+		}
+	}
+	return worst;
+}
+
+static void
+resampler_bench(void)
+{
+	static const struct {
+		unsigned int factor;
+		const float *taps;
+		unsigned int ntaps;
+		enum diag_word decimate, interpolate;
+	} cases[] = {
+		{ 2, resampler_taps_2, RESAMPLER_TAPS_2, DW_BENCH_DECIMATE_2, DW_BENCH_INTERPOLATE_2, },
+		{ 3, resampler_taps_3, RESAMPLER_TAPS_3, DW_BENCH_DECIMATE_3, DW_BENCH_INTERPOLATE_3, },
+		{ 6, resampler_taps_6, RESAMPLER_TAPS_6, DW_BENCH_DECIMATE_6, DW_BENCH_INTERPOLATE_6, },
+	};
+	static struct resampler r;
+	uint32_t seed = xos_get_ccount();
+	uint32_t worst = 0;
+
+	for (unsigned int i = 0; i < CODEC_FRAME_VALUES; i++) {
+		seed = seed * 1664525u + 1013904223u;
+		s_bench_codec[i] = (int16_t)(seed >> 18);	/* about +-8000 */
+	}
+	diag_set(DW_BENCH_CPU_HZ, CRM_GetCpFreq());
+	for (unsigned int c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
+		uint32_t e = bench_check(cases[c].factor, cases[c].taps, cases[c].ntaps);
+		worst = e > worst ? e : worst;
+	}
+	diag_set(DW_BENCH_MAX_ERROR, worst);
+
+	for (unsigned int c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
+		const unsigned int factor = cases[c].factor;
+		const size_t stream_samples = CODEC_FRAME_SAMPLES / factor;
+		uint32_t start;
+
+		resampler_init(&r, RESAMPLER_DECIMATE, factor);
+		resampler_decimate(&r, s_bench_codec, CODEC_CHANNELS, CODEC_FRAME_SAMPLES,
+				   s_bench_stream, 1);	/* warm the caches */
+		start = xos_get_ccount();
+		for (int run = 0; run < BENCH_RUNS; run++)
+			resampler_decimate(&r, s_bench_codec, CODEC_CHANNELS, CODEC_FRAME_SAMPLES,
+					   s_bench_stream, 1);
+		diag_set(cases[c].decimate, (xos_get_ccount() - start) / BENCH_RUNS);
+
+		resampler_init(&r, RESAMPLER_INTERPOLATE, factor);
+		resampler_interpolate(&r, s_bench_stream, 1, stream_samples, s_bench_codec,
+				      CODEC_CHANNELS);
+		start = xos_get_ccount();
+		for (int run = 0; run < BENCH_RUNS; run++)
+			resampler_interpolate(&r, s_bench_stream, 1, stream_samples,
+					      s_bench_codec, CODEC_CHANNELS);
+		diag_set(cases[c].interpolate, (xos_get_ccount() - start) / BENCH_RUNS);
+	}
+}
+#endif
 
 static int32_t
 bringup_task(void *arg, int32_t unused)
@@ -91,6 +220,10 @@ bringup_task(void *arg, int32_t unused)
 
 	streams_wait_connected();
 	stage(8);
+
+#ifdef AUDIO_FW_RESAMPLER_BENCH
+	resampler_bench();
+#endif
 
 #if defined(AUDIO_FW_FAULT_TEST) && AUDIO_FW_FAULT_TEST == 1
 	/* Test hook: the assertion path (this thread stops, the others run on). */

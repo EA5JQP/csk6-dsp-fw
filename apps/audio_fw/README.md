@@ -201,13 +201,15 @@ Stock radios are flashed over the serial cable with cskburn, after a full flash 
 CMake options:
 - `AUDIO_FW_TEST_TONE`: test-tone capture and null playback, no codec access. It separates
   codec problems from transport problems.
-- `AUDIO_FW_TRACE`: per-interrupt trace words.
+- `AUDIO_FW_TRACE`: per-interrupt trace words, and the pump's CPU cycles per tick (last, most).
 - `AUDIO_FW_DEFINES`: extra definitions for test builds. `CMAKE_C_FLAGS` doesn't work, because
   `sdk.cmake` sets the compiler flags itself. Test hooks:
   - `DAC_STANDBY_MS=<ms>`: shorter standby delay.
   - `DAC_STANDBY_STRESS_FRAMES=<n>`: force a standby every n frames while audio runs, to exercise
     the standby races.
   - `AUDIO_FW_FAULT_TEST=1|2`: trigger an assertion or an illegal instruction after bring-up.
+  - `AUDIO_FW_RESAMPLER_BENCH=1`: after bring-up, check each resampler against a
+    double-precision reference (`bench_max_error`, in LSB) and time it (`bench_*` words).
 
 The diagnostic words (`diag.h`) start at AP `0x280BF0C0`. `tools/afw_diag.sh` reads them over
 SWD by name (the map is parsed from `diag.h`) while the radio runs; reads are non-intrusive.

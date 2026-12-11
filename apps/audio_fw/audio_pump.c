@@ -25,6 +25,7 @@ static XosTimer s_timer;
 static XosSem s_tick;
 static bool s_ticking;		/* timer running; changed with interrupts masked */
 static uint32_t s_ticks;
+static uint32_t s_max_cycles;
 
 static void
 timer_expired(void *arg)
@@ -81,6 +82,8 @@ audio_pump_task(void *arg, int32_t unused)
 		const int16_t *frame;
 
 		xos_sem_get(&s_tick);
+		uint32_t start = xos_get_ccount();
+
 		diag_set(DW_PUMP_TICKS, ++s_ticks);
 
 		while ((frame = capture_take()) != NULL)
@@ -90,6 +93,12 @@ audio_pump_task(void *arg, int32_t unused)
 		playback_tick();
 
 		diag_set(DW_MBX_WITHDRAWN, urpc_mbox_server_withdrawn());
+
+		uint32_t cycles = xos_get_ccount() - start;
+
+		diag_trace(DW_TRACE_PUMP_CYCLES, cycles);
+		if (cycles > s_max_cycles)
+			diag_trace(DW_TRACE_PUMP_MAX, s_max_cycles = cycles);
 		stop_if_idle();
 	}
 	return 0;
