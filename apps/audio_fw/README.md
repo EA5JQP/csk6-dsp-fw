@@ -110,9 +110,19 @@ by the pump.
   ICStream 3.
 - **Resampling** (`resampler.c`): polyphase FIR, Kaiser-windowed, passband to 0.4 × the stream
   rate (±0.01 dB), stopband from 0.5 × the stream rate (≥ 64.5 dB), linear phase. Delay 0.84 /
-  1.27 / 2.49 ms at 24 / 16 / 8 kHz. Float on the FPU, int16 in and out with saturation. About
-  2 M multiply-adds per second per resampled channel (not yet measured on the DSP). Host unit
-  tests: `tests/resampler_test.cpp`.
+  1.27 / 2.49 ms at 24 / 16 / 8 kHz. Float on the FPU, int16 in and out with saturation. Host
+  unit tests: `tests/resampler_test.cpp`.
+- **Cost**, CPU cycles per 10 ms of one channel (`AUDIO_FW_RESAMPLER_BENCH`, section 8; one
+  10 ms frame is 3,000,000 cycles at 300 MHz):
+
+  | | 48 → 24 kHz | 48 → 16 | 48 → 8 | 24 → 48 kHz | 16 → 48 | 8 → 48 |
+  |---|---|---|---|---|---|---|
+  | GCC (2-way SIMD, `hwfp_vdot()`) | 62,207 | 56,037 | 49,856 | 77,352 | 72,610 | 68,009 |
+  | xt-clang (C loop) | 78,774 | 73,631 | 68,836 | 91,859 | 88,650 | 85,678 |
+
+  So M17 RX (BK4819 RX at 24 kHz, speaker at 8 kHz) costs about 4.3% of the CPU with GCC.
+  Every dot product starts 8-byte aligned, for the SIMD loads: the tables hold each filter twice,
+  plain and shifted by one sample (`resampler.c`).
 
 **Capture.**
 1. ADC01's DMA writes a ring of 4 frames, re-armed from the completion interrupt once per ring.

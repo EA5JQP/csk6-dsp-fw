@@ -141,6 +141,62 @@ TEST_CASE("Resampler prototypes are linear phase with unity DC gain", "[resample
     }
 }
 
+// Copy c (0 plain, 1 shifted by one sample) of a filter, `len` taps.
+static void requireCopies(const float *table, size_t len, const float *filter, size_t count,
+                          float gain)
+{
+    REQUIRE(len % 2 == 0);
+    REQUIRE(len >= count + 1);
+    REQUIRE(reinterpret_cast<uintptr_t>(table) % 8 == 0);
+    for (size_t k = 0; k < len; k++) {
+        const float plain = k < count ? filter[k] * gain : 0.0f;
+        const float shifted = k >= 1 && k <= count ? filter[k - 1] * gain : 0.0f;
+        REQUIRE(table[k] == plain);
+        REQUIRE(table[k + len] == shifted);
+    }
+}
+
+TEST_CASE("Decimator tables are the prototype, plain and shifted", "[resampler]")
+{
+    requireCopies(resampler_dec_2, RESAMPLER_DEC_LEN_2, resampler_taps_2, RESAMPLER_TAPS_2, 1.0f);
+    requireCopies(resampler_dec_3, RESAMPLER_DEC_LEN_3, resampler_taps_3, RESAMPLER_TAPS_3, 1.0f);
+    requireCopies(resampler_dec_6, RESAMPLER_DEC_LEN_6, resampler_taps_6, RESAMPLER_TAPS_6, 1.0f);
+}
+
+TEST_CASE("Interpolator tables are the branches times the factor, plain and shifted",
+          "[resampler]")
+{
+    struct {
+        const float *taps, *table;
+        size_t count, len;
+        unsigned int factor;
+    } tables[] = {
+        { resampler_taps_2, resampler_int_2, RESAMPLER_TAPS_2, RESAMPLER_INT_LEN_2, 2 },
+        { resampler_taps_3, resampler_int_3, RESAMPLER_TAPS_3, RESAMPLER_INT_LEN_3, 3 },
+        { resampler_taps_6, resampler_int_6, RESAMPLER_TAPS_6, RESAMPLER_INT_LEN_6, 6 },
+    };
+
+    for (const auto &t : tables) {
+        const size_t hlen = t.count / t.factor;
+        for (unsigned int p = 0; p < t.factor; p++) {
+            std::vector<float> branch;
+            for (size_t k = 0; k < hlen; k++)
+                branch.push_back(t.taps[p + k * t.factor]);
+            // Plain copies first, then the shifted ones: shifted copy p is
+            // factor * len after plain copy p.
+            const float *plain = t.table + p * t.len;
+            for (size_t k = 0; k < t.len; k++) {
+                const float want = k < hlen ? branch[k] * t.factor : 0.0f;
+                const float want_shifted = k >= 1 && k <= hlen ? branch[k - 1] * t.factor : 0.0f;
+                // Scaled in double by the generator, in float here.
+                REQUIRE(std::fabs(plain[k] - want) <= 1e-6f * std::fabs(want));
+                REQUIRE(std::fabs(plain[k + t.factor * t.len] - want_shifted) <=
+                        1e-6f * std::fabs(want_shifted));
+            }
+        }
+    }
+}
+
 TEST_CASE("Resampler with factor 1 copies samples", "[resampler]")
 {
     struct resampler r;
@@ -223,11 +279,12 @@ TEST_CASE("Resampler keeps DC exactly", "[resampler]")
     unsigned int factor = GENERATE(2u, 3u, 6u);
     std::vector<int16_t> in(CODEC_RATE / 10, 10000);
 
+    const size_t settled = RESAMPLER_TAPS_6;    // the longest prototype
     auto down = decimate(factor, in);
     auto up = interpolate(factor, in);
-    for (size_t n = RESAMPLER_TAPS_MAX; n < down.size(); n++)
+    for (size_t n = settled; n < down.size(); n++)
         REQUIRE(down[n] == 10000);
-    for (size_t n = RESAMPLER_TAPS_MAX; n < up.size(); n++)
+    for (size_t n = settled; n < up.size(); n++)
         REQUIRE(up[n] == 10000);
 }
 
