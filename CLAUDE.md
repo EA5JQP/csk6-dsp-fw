@@ -12,7 +12,8 @@ Installing the toolchains and build images is handled outside this repository. T
 
 - `git submodule update --init` (`third_party/lsf`: OpenRTX/listenai-modules-lsf, branch `openrtx-c62`, ListenAI's LSF module).
 - docker or rootless podman (`DOCKER=` overrides). Every container bind-mounts the repo at the **same absolute path**.
-- A DSP toolchain container (`HIFI4_CONTAINER`, default `hifi4-dev`) with Cadence RI-2021.7 in `$XT_DEVTOOLS` (default `/opt/hifi4`).
+- The GNU toolchain xtensa-gcc-venus (default compiler): a release or build at `$XTENSA_GCC_VENUS`, else `../xtensa-gcc-venus`; CMake and make on the host.
+- Only for Cadence's xt-clang (`XTENSA_TOOLCHAIN=xcc`): a container (`HIFI4_CONTAINER`, default `hifi4-dev`) with Cadence RI-2021.7 in `$XT_DEVTOOLS` (default `/opt/hifi4`).
 - cskburn for flashing over serial. The ARM firmware (OpenRTX) is built and flashed from its own repository.
 - Radio link: USB-serial (`/dev/ttyUSB0`) for cskburn; optionally a J-Link (`JLINK_DIR`, `SETUP.md` section 3) and a local `.mcp.json` (`docs/jlink.md` section 8).
 - Optional GNU toolchain: `$XTENSA_GCC_VENUS` or `../xtensa-gcc-venus` (see below).
@@ -21,7 +22,7 @@ Check with `tools/build_c62.sh`: it should print the path of `build/audio_fw/ven
 
 ## Build / flash
 
-No tests or linters. The toolchains live in containers (docker or podman) that bind-mount the repo at the same absolute path. The host has no Xtensa toolchain.
+No tests or linters. GCC builds run on the host; Cadence's toolchain lives in a container (docker or podman) that bind-mounts the repo at the same absolute path.
 
 ```bash
 git submodule update --init
@@ -33,7 +34,7 @@ cskburn -s /dev/ttyUSB0 -C 6 -b 115200 -v --verify-all 0x100000 dsp_firmware.bin
 
 - The DSP image is flashed separately at `0x100000`, next to OpenRTX at `0x0`; the ARM image doesn't embed it (OpenRTX's build only downloads its pinned DSP image, `C62_DSP_FIRMWARE_URL`/`SHA256`). `tools/build_c62.sh` deletes `build/<app>` on every run and copies the `.bin` to `./dsp_firmware.bin`. Over SWD: `tools/flash_dsp_jlink.sh`.
 - Flashing needs BOOT mode. Afterwards **power-cycle in NORMAL mode**, otherwise nothing runs.
-- GNU toolchain instead of Cadence's: `-DXTENSA_TOOLCHAIN=gcc` (default `xcc`), with `XTENSA_GCC_ROOT`/`XTENSA_GCC_SUPPORT` pointing at a build of github.com/EA5JQP/xtensa-gcc-venus (default: `$XTENSA_GCC_VENUS`, else `../xtensa-gcc-venus` next to this repo); builds in its `xtensa-gcc-build` container. `float` compiles to the FPU with xt-clang's calling convention (floats in `aed0`..`aed15`), so GCC and xt-clang objects can call each other, and scalar float code runs at about xt-clang's speed (`apps/fp_bench`). The FPU rules are the same as with xt-clang: coprocessor 1, enabled lazily per XOS thread, no floats in interrupt handlers. `double` is software. No HiFi4 intrinsics in C and no SIMD vectorization: 2-way SIMD loops go through the toolchain's `hwfp` library (assembly). GCC contracts `a * b + c` into `madd.s` and xt-clang doesn't (`-ffp-contract=off` for identical results). `audio_fw` runs with either. For GCC, `cmake/lsf_sources.cmake` compiles LSF from a patched copy in the build tree. GCC aligns only what C requires: byte arrays or byte-only structs used as words need an explicit `aligned` (xt-clang aligned them by itself).
+- GNU toolchain (default, `-DXTENSA_TOOLCHAIN=gcc`; `xcc` for Cadence's xt-clang), with `XTENSA_GCC_ROOT`/`XTENSA_GCC_SUPPORT` pointing at a release or build of github.com/OpenRTX/xtensa-gcc-venus (default: `$XTENSA_GCC_VENUS`, else `../xtensa-gcc-venus` next to this repo). `-ffile-prefix-map` keeps build paths out of the image (`cmake/sdk.cmake`). `float` compiles to the FPU with xt-clang's calling convention (floats in `aed0`..`aed15`), so GCC and xt-clang objects can call each other, and scalar float code runs at about xt-clang's speed (`apps/fp_bench`). The FPU rules are the same as with xt-clang: coprocessor 1, enabled lazily per XOS thread, no floats in interrupt handlers. `double` is software. No HiFi4 intrinsics in C and no SIMD vectorization: 2-way SIMD loops go through the toolchain's `hwfp` library (assembly). GCC contracts `a * b + c` into `madd.s` and xt-clang doesn't (`-ffp-contract=off` for identical results). `audio_fw` runs with either. For GCC, `cmake/lsf_sources.cmake` compiles LSF from a patched copy in the build tree. GCC aligns only what C requires: byte arrays or byte-only structs used as words need an explicit `aligned` (xt-clang aligned them by itself).
 - CMake options: `CSK6_CHIP` = `CSK6001` (default, production silicon) or `CSK6001_MPW` (engineering sample; compiles out the AP2CP sub-IRQ support), defined in `cmake/sdk.cmake`. `DSP_UART_LOG` (CP prints on UART2 TX @ PB8; check the pin is free first; UART2 is also the OpenRTX console). It is defined in the **app's** `CMakeLists.txt` (hello_world, lsf_test), not in the SDK; `apps/audio_fw` has no console at all and uses the diag words instead (its options: `AUDIO_FW_TEST_TONE`, `AUDIO_FW_TRACE`, `AUDIO_FW_DEFINES`, see `apps/audio_fw/README.md`).
 
 ## The audio firmware

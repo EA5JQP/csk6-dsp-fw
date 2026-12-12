@@ -16,8 +16,11 @@ git submodule update --init      # third_party/lsf (ListenAI's LSF, OpenRTX mirr
 tools/build_c62.sh               # apps/audio_fw -> build/audio_fw/venus_cp.bin, ./dsp_firmware.bin
 ```
 
-`tools/build_c62.sh` runs in the `hifi4-dev` container (Cadence toolchain, image not
-built here; `SETUP.md` section 1). The image goes at flash offset `0x100000`, next to
+`tools/build_c62.sh` builds with the GNU toolchain
+[xtensa-gcc-venus](https://github.com/OpenRTX/xtensa-gcc-venus) and CMake (see
+below); `XTENSA_TOOLCHAIN=xcc tools/build_c62.sh` uses Cadence's xt-clang instead, in
+the `hifi4-dev` container (`SETUP.md` section 1). Releases of `audio_fw` are built
+by CI from tags. The image goes at flash offset `0x100000`, next to
 OpenRTX at `0x0` (OpenRTX's `platform/targets/c62/README.md`); to write only the DSP
 region over the serial cable, in BOOT mode:
 
@@ -34,42 +37,33 @@ On a stock radio, back up the whole 4 MiB flash first (OpenRTX's
 Build options: `APP=<dir under apps/>` (e.g. `hello_world`, `lsf_test`,
 `npu_test`), `CMAKE_ARGS="-DAUDIO_FW_TEST_TONE=ON -DCSK6_CHIP=CSK6001_MPW"`.
 
-## Building with the GNU toolchain (xtensa-gcc-venus)
+## Toolchains
 
-The DSP apps also build without Cadence's tools, with
-[xtensa-gcc-venus](https://github.com/EA5JQP/xtensa-gcc-venus): GCC 14.2, binutils
-and newlib for this core, with hardware floating point (`float` on the HiFi4 FPU,
-xt-clang's calling convention, so objects from both compilers can be linked
-together). `audio_fw` runs with either compiler.
+The apps build with [xtensa-gcc-venus](https://github.com/OpenRTX/xtensa-gcc-venus)
+(default): GCC 14.2, binutils and newlib for this core, with hardware floating point
+(`float` on the HiFi4 FPU, xt-clang's calling convention, so objects from both
+compilers can be linked together). Cadence's xt-clang (RI-2021.7, needs a Cadence
+license) still works with `-DXTENSA_TOOLCHAIN=xcc`; `audio_fw` runs with either.
 
-1. Build the toolchain once (podman, about 25 min), next to this repository:
+1. Get the toolchain: unpack a release of xtensa-gcc-venus (Linux x86_64) next to this
+   repository and rename its top directory to `../xtensa-gcc-venus`, or build it from
+   source there (`./build.sh`, podman, about 25 min). Elsewhere: `export XTENSA_GCC_VENUS=/path/to/it`.
 
-   ```bash
-   cd .. && git clone https://github.com/EA5JQP/xtensa-gcc-venus.git
-   cd xtensa-gcc-venus && ./build.sh      # -> x-tools/xtensa-venus-elf/, image xtensa-gcc-build
-   ```
-
-   Elsewhere: `export XTENSA_GCC_VENUS=/path/to/xtensa-gcc-venus`.
-
-2. Build an app with `-DXTENSA_TOOLCHAIN=gcc`, in the toolchain's `xtensa-gcc-build`
-   image (it has CMake). Mount the parent directory so that `../xtensa-gcc-venus`
-   resolves at the same path:
+2. Build: `tools/build_c62.sh` (CMake and make on this machine), or directly:
 
    ```bash
-   R=$PWD; podman run --rm --userns=keep-id --security-opt label=disable \
-       -v "$(dirname "$R"):$(dirname "$R")" -w "$R" xtensa-gcc-build bash -c \
-       "cmake -S apps/audio_fw -B build/audio_fw_gcc -DSDK_PATH=$R -DXTENSA_TOOLCHAIN=gcc &&
-        cmake --build build/audio_fw_gcc -j"
+   cmake -S apps/audio_fw -B build/audio_fw -DSDK_PATH=$PWD && cmake --build build/audio_fw -j
    ```
 
-   The image is `build/audio_fw_gcc/venus_cp.bin` (other apps: change `apps/audio_fw`).
-   `tools/build_c62.sh` uses Cadence's container and doesn't build with GCC.
+   The image is `build/audio_fw/venus_cp.bin` (other apps: change `apps/audio_fw`).
+   Build paths are mapped out of the image (`-ffile-prefix-map`), so the same sources
+   give the same image wherever they are built; CI checks it.
 
 3. Flash only the DSP region (`0x100000`), keeping the radio's OpenRTX:
-   - over SWD: `JLINK_DIR=~/tools/jlink-venus tools/flash_dsp_jlink.sh build/audio_fw_gcc/venus_cp.bin`
+   - over SWD: `JLINK_DIR=~/tools/jlink-venus tools/flash_dsp_jlink.sh build/audio_fw/venus_cp.bin`
      (`SETUP.md` section 3), then check it with `tools/afw_diag.sh`;
    - over the serial cable, in BOOT mode:
-     `cskburn -s /dev/ttyUSB0 -C 6 -b 115200 -v --verify-all 0x100000 build/audio_fw_gcc/venus_cp.bin`.
+     `cskburn -s /dev/ttyUSB0 -C 6 -b 115200 -v --verify-all 0x100000 build/audio_fw/venus_cp.bin`.
 
 Differences from xt-clang: no HiFi4 intrinsics in C and no SIMD vectorization (2-way SIMD
 goes through the toolchain's `hwfp` library, in assembly); `double` is software; GCC
