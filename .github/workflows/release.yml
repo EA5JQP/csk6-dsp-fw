@@ -1,0 +1,41 @@
+# SPDX-FileCopyrightText: 2026 ea5jqp
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# A tag v* builds audio_fw and publishes it as dsp_firmware.bin with its
+# SHA-256: the pair OpenRTX's C62 build pins (C62_DSP_FIRMWARE_URL/SHA256).
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - uses: ./.github/actions/xtensa-gcc-venus
+
+      - name: Build audio_fw
+        run: |
+          cmake -S apps/audio_fw -B build/audio_fw -DSDK_PATH=$PWD
+          cmake --build build/audio_fw -j
+          mkdir dist
+          cp build/audio_fw/venus_cp.bin dist/dsp_firmware.bin
+          cp build/audio_fw/venus_cp.elf dist/dsp_firmware.elf
+          (cd dist && sha256sum dsp_firmware.bin > dsp_firmware.bin.sha256 && cat dsp_firmware.bin.sha256)
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+              --title "csk6-dsp-fw $GITHUB_REF_NAME" \
+              --notes "audio_fw for the C62, built with xtensa-gcc-venus. Flash dsp_firmware.bin at 0x100000; dsp_firmware.elf has the symbols."
