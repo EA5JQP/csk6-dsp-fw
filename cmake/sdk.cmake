@@ -22,17 +22,18 @@ endif()
 
 set(_xt_tools $ENV{XT_DEVTOOLS}/RI-2021.7-linux/XtensaTools)
 
-# Compiler: Cadence's xt-clang (default) or a GNU toolchain built for the
-# venus_hifi4 core from its configuration overlay (xtensa-venus-elf-gcc).
-# GCC cannot use the HiFi4 intrinsics (<xtensa/tie/xt_hifi*.h>); the rest of
-# the SDK builds with either.
-set(XTENSA_TOOLCHAIN xcc CACHE STRING "xcc (Cadence xt-clang) or gcc (xtensa-venus-elf)")
-set_property(CACHE XTENSA_TOOLCHAIN PROPERTY STRINGS xcc gcc)
+# Compiler: the GNU toolchain built for the venus_hifi4 core from its
+# configuration overlay (xtensa-gcc-venus, default), or Cadence's xt-clang,
+# which needs a Cadence license. GCC cannot use the HiFi4 intrinsics
+# (<xtensa/tie/xt_hifi*.h>); the rest of the SDK builds with either.
+set(XTENSA_TOOLCHAIN gcc CACHE STRING "gcc (xtensa-venus-elf) or xcc (Cadence xt-clang)")
+set_property(CACHE XTENSA_TOOLCHAIN PROPERTY STRINGS gcc xcc)
 # GCC only: the toolchain, and the support directory holding the Cadence
 # runtime headers (MIT), the HAL sources (MIT), the overlay's core config and
 # the GCC replacements for the TIE intrinsic headers.
-# Both default to a checkout of github.com/EA5JQP/xtensa-gcc-venus given by
-# the XTENSA_GCC_VENUS environment variable, or else next to this repository.
+# Both default to an unpacked release or a checkout of
+# github.com/OpenRTX/xtensa-gcc-venus given by the XTENSA_GCC_VENUS
+# environment variable, or else next to this repository.
 if(DEFINED ENV{XTENSA_GCC_VENUS})
     set(_xtensa_gcc_venus $ENV{XTENSA_GCC_VENUS})
 else()
