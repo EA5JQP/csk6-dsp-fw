@@ -73,6 +73,17 @@ macro(add_binary_target name)
     if(CSK6_CHIP STREQUAL "CSK6001_MPW")
         add_compile_options(-DCSK6001_MPW)
     endif()
+    # Keep build paths out of the image (__FILE__ in asserts, debug info), so
+    # the same sources give the same image wherever they are built. The build
+    # directory, often inside the repository, comes last: the last prefix that
+    # matches wins.
+    add_compile_options(
+        -ffile-prefix-map=${SDK_PATH}/=
+        -ffile-prefix-map=${CMAKE_BINARY_DIR}/=build/
+    )
+    if(XTENSA_TOOLCHAIN STREQUAL "gcc")
+        add_compile_options(-ffile-prefix-map=${XTENSA_GCC_SUPPORT}/=xtensa-gcc-venus/)
+    endif()
 
     add_subdirectory(${SDK_PATH} ${CMAKE_BINARY_DIR}/sdk)
     if(XTENSA_TOOLCHAIN STREQUAL "gcc")
