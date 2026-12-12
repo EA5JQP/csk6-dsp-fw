@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: 2026 ea5jqp
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The pinned xtensa-gcc-venus release: download it, check its SHA-256, unpack
+# it and point XTENSA_GCC_VENUS at it (cmake/sdk.cmake).
+name: xtensa-gcc-venus
+description: Install the pinned GNU toolchain for the HiFi4
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        VERSION: v0.0.0-ci1
+        URL: https://github.com/EA5JQP/xtensa-gcc-venus-openrtx/releases/download
+        SHA256: a69cd6765b4c18cf71cddb3bc69dd868fe75c67fc263d34e1be6fc1a30eae250
+      run: |
+        name=xtensa-gcc-venus-$VERSION-linux-x86_64
+        curl -fsSL --retry 3 -o "$RUNNER_TEMP/$name.tar.xz" "$URL/$VERSION/$name.tar.xz"
+        echo "$SHA256  $RUNNER_TEMP/$name.tar.xz" | sha256sum -c
+        tar xJf "$RUNNER_TEMP/$name.tar.xz" -C "$RUNNER_TEMP"
+        echo "XTENSA_GCC_VENUS=$RUNNER_TEMP/$name" >> "$GITHUB_ENV"
+        "$RUNNER_TEMP/$name/x-tools/xtensa-venus-elf/bin/xtensa-venus-elf-gcc" --version | head -1
