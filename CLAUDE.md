@@ -22,7 +22,7 @@ Check with `tools/build_c62.sh`: it should print the path of `build/audio_fw/ven
 
 ## Build / flash
 
-No tests or linters. GCC builds run on the host; Cadence's toolchain lives in a container (docker or podman) that bind-mounts the repo at the same absolute path.
+No tests or linters. GCC builds run on the host; Cadence's toolchain lives in a container (docker or podman) that bind-mounts the repo at the same absolute path. CI (`.github/workflows/ci.yml`) builds every app with the pinned xtensa-gcc-venus release (`.github/actions/xtensa-gcc-venus`) and checks that audio_fw's image doesn't depend on the build directory.
 
 ```bash
 git submodule update --init

@@ -1,0 +1,50 @@
+# SPDX-FileCopyrightText: 2026 ea5jqp
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Build every app with xtensa-gcc-venus, and check that the same sources give
+# the same audio_fw image wherever they are built.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - uses: ./.github/actions/xtensa-gcc-venus
+
+      - name: Build the apps
+        run: |
+          for app in apps/*/; do
+              app=$(basename "$app")
+              echo "::group::$app"
+              cmake -S apps/$app -B build/$app -DSDK_PATH=$PWD
+              cmake --build build/$app -j
+              echo "::endgroup::"
+          done
+          cmake -S apps/audio_fw -B build/audio_fw_tone -DSDK_PATH=$PWD -DAUDIO_FW_TEST_TONE=ON
+          cmake --build build/audio_fw_tone -j
+
+      - name: Check that the image doesn't depend on the build directory
+        run: |
+          cmake -S apps/audio_fw -B build/elsewhere/audio_fw -DSDK_PATH=$PWD
+          cmake --build build/elsewhere/audio_fw -j
+          cmp build/audio_fw/venus_cp.bin build/elsewhere/audio_fw/venus_cp.bin
+          sha256sum build/audio_fw/venus_cp.bin
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: audio_fw
+          path: |
+            build/audio_fw/venus_cp.bin
+            build/audio_fw/venus_cp.elf
+            build/audio_fw/venus_cp.map
