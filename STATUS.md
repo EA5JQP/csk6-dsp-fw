@@ -15,6 +15,10 @@ driver (`csk6_codec.c`) accepts **unmodified**.
 
 Branch `c62-audio-fw` (see "Repository state").
 
+The NPU apps (`apps/npu_test`, `apps/npu_bench`, `apps/fp_bench`) and `third_party/luna` were
+removed when the repository moved to OpenRTX (2026-12-14): it holds the DSP firmware only. The
+entries below that use them refer to commit `04227c3` and earlier.
+
 ---
 
 ## 0. Latest: GCC with hardware floating point (2026-11-28)

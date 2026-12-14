@@ -30,7 +30,7 @@ podman exec -w $R hifi4-dev bash -c "rm -rf build/$APP &&
 # -> build/$APP/venus_cp.{elf,bin,map}
 ```
 
-Apps: `hello_world` (diag counters), `npu_test`, `lsf_test` (LSF server bring-up,
+Apps: `hello_world` (diag counters), `lsf_test` (LSF server bring-up,
 milestone 1 of a DSP image compatible with OpenRTX's LSF audio client).
 `lsf_test` compiles the LSF server from `third_party/lsf/lsf_server/src`.
 `tools/build_c62.sh` does the same.

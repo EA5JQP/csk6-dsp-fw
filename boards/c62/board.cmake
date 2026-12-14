@@ -20,8 +20,7 @@ if(XTENSA_TOOLCHAIN STREQUAL "gcc")
     target_sources(${_target} PRIVATE ${CMAKE_CURRENT_LIST_DIR}/gcc_runtime.c)
     # XOS before libc: it provides newlib's thread-safety hooks
     # (__malloc_lock, _sbrk_r, ...), which must win over libc's defaults.
-    # XOS also brings the vectors, for apps that don't use it otherwise
-    # (npu_test, fp_bench).
+    # XOS also brings the vectors, for apps that don't use it otherwise.
     target_link_libraries(${_target} PRIVATE xos xthal c gcc)
     target_link_options(${_target} PRIVATE
         -Wl,-u,_WindowOverflow4 -Wl,-u,_UserExceptionVector

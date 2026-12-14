@@ -31,8 +31,8 @@ DSP's own state is read over SWD (`tools/jlink_diag.sh`, `apps/audio_fw/diag.h`)
 On a stock radio, back up the whole 4 MiB flash first (OpenRTX's
 `platform/targets/c62/README.md`).
 
-Build options: `APP=<dir under apps/>` (e.g. `hello_world`, `lsf_test`,
-`npu_test`), `CMAKE_ARGS="-DAUDIO_FW_TEST_TONE=ON -DCSK6_CHIP=CSK6001_MPW"`.
+Build options: `APP=<dir under apps/>` (e.g. `hello_world`, `lsf_test`),
+`CMAKE_ARGS="-DAUDIO_FW_TEST_TONE=ON -DCSK6_CHIP=CSK6001_MPW"`.
 
 ## Building with the GNU toolchain (xtensa-gcc-venus)
 
@@ -77,11 +77,11 @@ contracts `a * b + c` into `madd.s` (`-ffp-contract=off` for xt-clang's results)
 aligns only what C requires (byte-only objects used as words need `aligned`). LSF is
 compiled from a patched copy for GCC (`cmake/lsf_sources.cmake`).
 
-## Neural networks on the NPU
+## NPU
 
-Neural networks for the NPU (training with Linger, packing and running with
-Thinker, and a demo app built against this repository) are developed in a
-separate repository, c62-nn.
+This repository holds the DSP firmware only. The NPU (LUNA) experiments
+(`apps/npu_test`, `apps/npu_bench`, `apps/fp_bench` and ListenAI's prebuilt
+`libluna.a`) were removed; the last commit with them is `04227c3`.
 
 ## Layout
 
@@ -90,7 +90,7 @@ apps/<app>/          one CP application per directory (CMake project)
 boards/c62/          boot header + linker script + entry.S + diag helpers
 cmake/sdk.cmake      stand-in for ListenAI's (unavailable) cmake/sdk.py tooling
 modules/             vendor SDK libraries: xos, bsp, driver, debug(dbg), urpc, opicpy
-third_party/         luna (NPU library); lsf [submodule]: LSF inter-core framework
+third_party/lsf      [submodule] LSF inter-core framework
 tools/               DSP build script; J-Link flash and diag helpers (see docs/jlink.md)
 docs/                J-Link guide, mailbox/IPC investigation, history from helloworld_c62dsp
 ```
@@ -109,7 +109,6 @@ Third-party code keeps its own license and copyright notices:
 | ListenAI `hifi4-base` SDK (`modules/bsp`, `driver`, `urpc`, `opicpy`, `debug`, `apps/hello_world`, `sdk_vars.cmake`), imported unmodified in the first commit | Apache-2.0: upstream now ships a `LICENSE` with the same sources, as ListenAI confirmed (2026-11); copy in `LICENSES/Apache-2.0.txt`; per-file headers are kept as they are (some say BSD-3-Clause, some carry a ChipSky Technology copyright). Files changed here say so at the top |
 | `modules/debug` tinyprintf | LGPL-2.1-or-later |
 | `modules/xos` (Cadence XOS) | MIT-style, see the file headers |
-| `third_party/luna` (ListenAI `libluna.a`) | Apache-2.0, `third_party/luna/LICENSE` |
 | `third_party/lsf` (submodule: OpenRTX/listenai-modules-lsf, ListenAI's LSF module, mirrored by OpenRTX and also used by OpenRTX's c62 target; `lsf_server` is compiled into `audio_fw` and `lsf_test`) | no license file upstream, as in OpenRTX's own use |
 
 The CSK6011B datasheet referenced in `docs/` is not redistributed here; it is
