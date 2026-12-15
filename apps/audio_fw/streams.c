@@ -1,0 +1,236 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ * SPDX-FileCopyrightText: 2026 EA5JQP
+ */
+/*
+ * ICStreams to the ARM and the frame-level data path.
+ *
+ * OpenRTX's StreamManager connects to three ICStreams by ID:
+ *   0  playback, ARM produces, DSP consumes   (used)
+ *   1  playback                               (connected, never used)
+ *   3  capture,  DSP produces, ARM consumes
+ * Each carries 10 ms stereo frames through a STREAM_FIFO_FRAMES deep FIFO in
+ * shared SRAM. The LSF server owns the FIFO protocol: indices in the shared
+ * ICStreamShare, plus one URPC message per committed frame to wake the other
+ * side.
+ *
+ * Only the pump thread calls the data-path functions here, so the stream
+ * objects need no locking.
+ */
+#include <string.h>
+
+#include "audio_fw.h"
+#include "diag.h"
+
+/* ---- stream objects ---------------------------------------------------------- */
+
+#define STREAM_PLAYBACK_ID   0
+#define STREAM_PLAYBACK2_ID  1
+#define STREAM_CAPTURE_ID    3
+#define STREAM_FIFO_BYTES    (STREAM_FIFO_FRAMES * PCM_FRAME_BYTES)
+
+/* Same address on both cores: apAddrOffset 0. */
+SHARE_SRAM static uint8_t s_fifo_playback[STREAM_FIFO_BYTES];
+SHARE_SRAM static uint8_t s_fifo_playback2[STREAM_FIFO_BYTES];
+SHARE_SRAM static uint8_t s_fifo_capture[STREAM_FIFO_BYTES];
+
+static ICStream s_playback, s_playback2, s_capture;
+
+static bool
+stream_create(ICStream *obj, int id, uint8_t *fifo, int mode)
+{
+	ICStream_Config cfg = {
+		.mode = mode,
+		.cellSize = PCM_SAMPLE_BYTES,
+		.channelCount = PCM_CHANNELS,
+		.sampleCountPerFrame = PCM_FRAME_SAMPLES,
+		.frameCount_In = 1,
+		.frameCount_Out = 1,
+		.frameCount_InternalBuf = STREAM_FIFO_FRAMES,
+		.apAddrOffset = 0,
+	};
+
+	if (ICStream_ctor(obj, &cfg, id, fifo, STREAM_FIFO_BYTES, mode) == NULL)
+		return false;
+	/* The ARM reads the share block straight from memory. */
+	xthal_dcache_region_writeback(obj->share, sizeof(struct ICStreamShare));
+	return true;
+}
+
+int
+streams_create(void)
+{
+	if (!stream_create(&s_playback, STREAM_PLAYBACK_ID, s_fifo_playback, ICSTREAM_MODE_CONSUMER) ||
+	    !stream_create(&s_playback2, STREAM_PLAYBACK2_ID, s_fifo_playback2, ICSTREAM_MODE_CONSUMER) ||
+	    !stream_create(&s_capture, STREAM_CAPTURE_ID, s_fifo_capture, ICSTREAM_MODE_PRODUCER))
+		return -1;
+	return 0;
+}
+
+/* Blocks until the ARM's StreamManager_connect() has synced all three. */
+void
+streams_wait_connected(void)
+{
+	ICStream_Consumer_syncWithProducer(&s_playback);
+	ICStream_Consumer_syncWithProducer(&s_playback2);
+	ICStream_Producer_syncWithConsumer(&s_capture);
+}
+
+/* ---- capture: codec -> ARM ------------------------------------------------- */
+
+static uint32_t s_cap_frames, s_cap_drops;
+
+bool
+capture_stream_put(const int16_t *frame)
+{
+	ICStream *s = &s_capture;
+	void *slot;
+
+	/*
+	 * Room for a frame needs both: a free slot by the shared indices, and a
+	 * token in the empty-frame semaphore, which releaseFrame() consumes and
+	 * asserts on. The semaphore trails the indices (the ARM advances its
+	 * index first, then sends the message that posts the token).
+	 */
+	ICStream_Producer_fetchRemote(s);
+	if (xos_sem_test(&s->sema_producerEmptyFrames) <= 0 || ICStream_Producer_isFull(s) ||
+	    ICStream_Producer_acquireFrame(s, &slot) != IC_OK) {
+		diag_set(DW_CAP_DROPS, ++s_cap_drops);
+		return false;
+	}
+	memcpy(slot, frame, PCM_FRAME_BYTES);
+	ICStream_Producer_releaseFrame(s, slot);	/* writes the frame back from the cache */
+	ICStream_Producer_commitRemote(s);		/* publishes the index, wakes the ARM */
+	diag_set(DW_CAP_FRAMES, ++s_cap_frames);
+	return true;
+}
+
+/* ---- playback: ARM -> codec ------------------------------------------------ */
+
+static uint32_t s_play_frames, s_underruns, s_primes;
+static uint32_t s_flush_seen;		/* last g_af.track_flush_seq acted upon */
+static bool s_primed;			/* jitter buffer filled, frames flowing */
+static bool s_underrun_flag;		/* mirrors cblk->flowControlFlag */
+
+static unsigned
+playback_queued(void)
+{
+	ICStream_Consumer_fetchRemote(&s_playback);
+	return (unsigned)ICStream_Consumer_availSampleCount(&s_playback) / PCM_FRAME_SAMPLES;
+}
+
+static inline int16_t
+sat16(int32_t v)
+{
+	return v > INT16_MAX ? INT16_MAX : v < INT16_MIN ? INT16_MIN : (int16_t)v;
+}
+
+/* Track volume times master volume, per channel, 4.12 fixed point. */
+static uint32_t
+effective_volume_q12(void)
+{
+	uint32_t track = af_track_volume_q12();
+	int32_t master = g_af.master_volume_q12;
+	uint32_t l = track >> 16, r = track & 0xFFFFu;
+
+	if (master != 1 << 12) {
+		l = (uint32_t)(((uint64_t)l * (uint32_t)master) >> 12);
+		r = (uint32_t)(((uint64_t)r * (uint32_t)master) >> 12);
+		l = l > 0xFFFFu ? 0xFFFFu : l;
+		r = r > 0xFFFFu ? 0xFFFFu : r;
+	}
+	return l << 16 | r;
+}
+
+/* Take one frame from the ARM into dst (NULL: drop it), applying the volume. */
+static bool
+playback_pop(int16_t *dst, bool mute)
+{
+	ICStream *s = &s_playback;
+	void *src;
+
+	ICStream_Consumer_fetchRemote(s);
+	if (ICStream_Consumer_isEmpty(s) || ICStream_Consumer_acquireFrame(s, &src) != IC_OK)
+		return false;
+
+	if (dst != NULL) {
+		uint32_t vol = effective_volume_q12();
+		const int16_t *in = src;
+		int32_t vl = (int32_t)(vol >> 16), vr = (int32_t)(vol & 0xFFFFu);
+
+		diag_set(DW_DAC_VOLUME, vol);
+		if (mute) {
+			memset(dst, 0, PCM_FRAME_BYTES);
+		} else if (vol == (1u << 12 << 16 | 1u << 12)) {
+			memcpy(dst, in, PCM_FRAME_BYTES);
+		} else {
+			for (int i = 0; i < PCM_FRAME_SAMPLES; i++) {
+				dst[2 * i] = sat16((in[2 * i] * vl) >> 12);
+				dst[2 * i + 1] = sat16((in[2 * i + 1] * vr) >> 12);
+			}
+		}
+	}
+	ICStream_Consumer_releaseFrame(s, src);	/* drops the frame from the cache */
+	ICStream_Consumer_commitRemote(s);	/* publishes the index, wakes the ARM */
+	diag_set(DW_PLAY_FRAMES, ++s_play_frames);
+	return true;
+}
+
+static void
+silence(int16_t *dst)
+{
+	if (dst != NULL)
+		memset(dst, 0, PCM_FRAME_BYTES);
+}
+
+static void
+set_underrun(bool underrun)
+{
+	if (underrun != s_underrun_flag) {
+		s_underrun_flag = underrun;
+		af_track_set_underrun(underrun);
+	}
+}
+
+/*
+ * Produce the next 10 ms of playback into `frame` (NULL: consume at the same
+ * pace, output discarded). Called once per frame period by the backend that
+ * owns the output clock.
+ *
+ * Jitter buffer: after a track start, a flush and every underrun, frames are
+ * only taken once PLAYBACK_PRIME_FRAMES are queued. OpenRTX writes frames on
+ * its own clock; the slack absorbs its scheduling jitter, and an underrun
+ * (its clock slower than the DAC's crystal) costs one silent frame plus a
+ * refill instead of a run of single-frame gaps.
+ */
+void
+playback_render(int16_t *frame)
+{
+	if (g_af.track_flush_seq != s_flush_seen || !g_af.track_running) {
+		s_flush_seen = g_af.track_flush_seq;
+		/* Bounded: at most what the FIFO can hold. */
+		for (int i = 0; i < STREAM_FIFO_FRAMES && playback_pop(NULL, true); i++)
+			;
+		s_primed = false;
+		silence(frame);
+		return;
+	}
+
+	if (!s_primed) {
+		if (playback_queued() < PLAYBACK_PRIME_FRAMES) {
+			silence(frame);
+			return;
+		}
+		s_primed = true;
+		diag_set(DW_PLAY_PRIMES, ++s_primes);
+	}
+
+	if (playback_pop(frame, g_af.track_muted || g_af.master_mute)) {
+		set_underrun(false);
+	} else {
+		s_primed = false;
+		silence(frame);
+		set_underrun(true);
+		diag_set(DW_PLAY_UNDERRUNS, ++s_underruns);
+	}
+}

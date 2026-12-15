@@ -1,0 +1,6 @@
+add_subdirectory(bsp)
+add_subdirectory(debug)
+add_subdirectory(driver)
+add_subdirectory(opicpy)
+add_subdirectory(urpc)
+add_subdirectory(xos)
