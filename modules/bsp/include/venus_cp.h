@@ -16,7 +16,7 @@
 #include <stdint.h>
 #ifdef XOS_USED
 #define XOS_INCLUDE_INTERNAL // for xos_started() etc.
-#include "xtensa/xos.h"
+#include "xos.h" // the SDK's XOS (modules/xos), not the toolchain's copy
 #else
 #include <xtensa/xtruntime.h> // for XTOS API
 #endif
