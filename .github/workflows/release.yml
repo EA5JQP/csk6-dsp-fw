@@ -1,41 +1,86 @@
 # SPDX-FileCopyrightText: 2026 ea5jqp
+# SPDX-FileCopyrightText: 2026 Ryan Turner
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# A tag v* builds audio_fw and publishes it as dsp_firmware.bin with its
-# SHA-256: the pair OpenRTX's C62 build pins (C62_DSP_FIRMWARE_URL/SHA256).
+# Releases with release-please (release-please-config.json): every push to
+# main updates one release pull request, whose version and CHANGELOG.md follow
+# the Conventional Commits since the last release. Merging it tags the release
+# and creates it as a draft; the publish job then builds audio_fw from the tag
+# and attaches dsp_firmware.bin with its SHA-256 and dsp_firmware.elf, the
+# files OpenRTX's C62 build pins (C62_DSP_FIRMWARE_URL/SHA256), before it
+# publishes the release. A release is never public without its image.
+#
+# Both jobs run in the same workflow because the tag release-please creates
+# with GITHUB_TOKEN does not start other workflows.
 name: Release
 
 on:
   push:
-    tags: ['v*']
+    branches: [main]
 
-permissions:
-  contents: write
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
-  release:
+  release-please:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+      sha: ${{ steps.release.outputs.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - id: release
+        uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
         with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  publish:
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.release-please.outputs.tag_name }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.release-please.outputs.sha }}
           submodules: true
 
       - uses: ./.github/actions/xtensa-gcc-venus
 
       - name: Build audio_fw
         run: |
-          cmake -S apps/audio_fw -B build/audio_fw -DSDK_PATH=$PWD
+          cmake -S apps/audio_fw -B build/audio_fw -DSDK_PATH="$PWD"
           cmake --build build/audio_fw -j
           mkdir dist
           cp build/audio_fw/venus_cp.bin dist/dsp_firmware.bin
           cp build/audio_fw/venus_cp.elf dist/dsp_firmware.elf
           (cd dist && sha256sum dsp_firmware.bin > dsp_firmware.bin.sha256 && cat dsp_firmware.bin.sha256)
 
-      - name: Publish the release
+      - name: Attach the image and publish the release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* \
-              --title "csk6-dsp-fw $GITHUB_REF_NAME" \
-              --notes "audio_fw for the C62, built with xtensa-gcc-venus. Flash dsp_firmware.bin at 0x100000; dsp_firmware.elf has the symbols."
+          gh release upload "$TAG" dist/dsp_firmware.bin dist/dsp_firmware.bin.sha256 dist/dsp_firmware.elf --clobber
+          sha256=$(cut -d' ' -f1 dist/dsp_firmware.bin.sha256)
+          {
+              gh release view "$TAG" --json body --jq .body
+              echo
+              echo "### dsp_firmware.bin"
+              echo
+              echo "audio_fw for the C62, built with xtensa-gcc-venus. Flash \`dsp_firmware.bin\` at \`0x100000\`; \`dsp_firmware.elf\` has the symbols."
+              echo
+              echo "SHA-256: \`$sha256\`"
+          } > notes.md
+          gh release edit "$TAG" --notes-file notes.md --draft=false

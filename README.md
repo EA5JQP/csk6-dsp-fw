@@ -20,7 +20,7 @@ tools/build_c62.sh               # apps/audio_fw -> build/audio_fw/venus_cp.bin,
 [xtensa-gcc-venus](https://github.com/OpenRTX/xtensa-gcc-venus) and CMake (see
 below); `XTENSA_TOOLCHAIN=xcc tools/build_c62.sh` uses Cadence's xt-clang instead, in
 the `hifi4-dev` container (`SETUP.md` section 1). Releases of `audio_fw` are built
-by CI from tags. The image goes at flash offset `0x100000`, next to
+by CI (see Releases below). The image goes at flash offset `0x100000`, next to
 OpenRTX at `0x0` (OpenRTX's `platform/targets/c62/README.md`); to write only the DSP
 region over the serial cable, in BOOT mode:
 
@@ -70,6 +70,48 @@ goes through the toolchain's `hwfp` library, in assembly); `double` is software;
 contracts `a * b + c` into `madd.s` (`-ffp-contract=off` for xt-clang's results); GCC
 aligns only what C requires (byte-only objects used as words need `aligned`). LSF is
 compiled from a patched copy for GCC (`cmake/lsf_sources.cmake`).
+
+## Releases
+
+[release-please](https://github.com/googleapis/release-please) keeps a release pull
+request open on `main` (`.github/workflows/release.yml`, `release-please-config.json`).
+Its version and `CHANGELOG.md` follow the commit subjects since the last release.
+Merging it tags `vX.Y.Z[-rc.N]`, builds `audio_fw` from the tag and publishes a GitHub
+release with `dsp_firmware.bin`, `dsp_firmware.bin.sha256` and `dsp_firmware.elf`:
+the URL and SHA-256 that OpenRTX's C62 build pins (`C62_DSP_FIRMWARE_URL`/`_SHA256`).
+
+Releases are prereleases for now, numbered `0.1.0-rc.1`, `0.1.0-rc.2`, ...: `feat`,
+`fix` and breaking changes all bump the `rc` number. To release another version, put a
+`Release-As: 0.1.0` footer in a commit message (for example in an empty
+`chore: release 0.1.0` commit); later changes then go to `0.1.1-rc.1` (`fix`) or
+`0.2.0-rc.1` (`feat`, breaking).
+
+## Commit messages
+
+Commit subjects follow [Conventional Commits](https://www.conventionalcommits.org/):
+`type(area): summary`, where the area is the app, module or directory, as in
+
+```
+feat(audio_fw): resample the 8 kHz streams on the DSP
+fix(bsp): clear the mailbox before enabling its interrupt
+build: pin xtensa-gcc-venus v0.1.0
+```
+
+| Type | Use for | Release |
+|---|---|---|
+| `feat` | something the DSP image can do that it couldn't | listed under Features |
+| `fix` | a bug fix in the image | listed under Bug Fixes |
+| `perf` | the same behaviour, faster or smaller | listed under Performance |
+| `build` | toolchain, CMake or compiler flags (can change the image) | listed under Build |
+| `revert` | reverting an earlier commit | listed under Reverts |
+| `docs`, `ci`, `refactor`, `test`, `style`, `chore` | everything else | not listed, no release on its own |
+
+`type(area)!: summary`, or a `BREAKING CHANGE:` footer, marks a change that needs a
+matching OpenRTX (for example a changed mailbox or LSF interface). Each commit of a pull
+request is checked (`tools/check_commit_subjects.sh`, `.github/workflows/commits.yml`),
+and each one goes into the changelog, so keep them one change each. Pull requests are
+merged with "Rebase and merge", which keeps those commits as they are; a merge commit
+would repeat the pull request title in the changelog. Release pull requests are squashed.
 
 ## NPU
 

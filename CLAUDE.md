@@ -22,7 +22,7 @@ Check with `tools/build_c62.sh`: it should print the path of `build/audio_fw/ven
 
 ## Build / flash
 
-No tests or linters. GCC builds run on the host; Cadence's toolchain lives in a container (docker or podman) that bind-mounts the repo at the same absolute path. CI (`.github/workflows/ci.yml`) builds every app with the pinned xtensa-gcc-venus release (`.github/actions/xtensa-gcc-venus`) and checks that audio_fw's image doesn't depend on the build directory; a tag `v*` publishes `dsp_firmware.bin` and its SHA-256 (`release.yml`).
+No tests or linters. GCC builds run on the host; Cadence's toolchain lives in a container (docker or podman) that bind-mounts the repo at the same absolute path. CI (`.github/workflows/ci.yml`) builds every app with the pinned xtensa-gcc-venus release (`.github/actions/xtensa-gcc-venus`) and checks that audio_fw's image doesn't depend on the build directory; release-please (`release.yml`, `release-please-config.json`) keeps a release PR open on `main`; merging it tags the release and publishes `dsp_firmware.bin`, its SHA-256 and `dsp_firmware.elf`. Commit subjects are Conventional Commits, `type(area): summary` (`feat`, `fix`, `perf`, `build`, `revert`, `docs`, `ci`, `refactor`, `test`, `style`, `chore`; README "Commit messages"); CI checks them on pull requests.
 
 ```bash
 git submodule update --init
