@@ -108,10 +108,21 @@ build: pin xtensa-gcc-venus v0.1.0
 
 `type(area)!: summary`, or a `BREAKING CHANGE:` footer, marks a change that needs a
 matching OpenRTX (for example a changed mailbox or LSF interface). Each commit of a pull
-request is checked (`tools/check_commit_subjects.sh`, `.github/workflows/commits.yml`),
-and each one goes into the changelog, so keep them one change each. Pull requests are
-merged with "Rebase and merge", which keeps those commits as they are; a merge commit
-would repeat the pull request title in the changelog. Release pull requests are squashed.
+request is checked with [commitlint](https://commitlint.js.org/) and its
+`config-conventional` preset, which also wants the summary to
+start in lower case and the header and body lines to stay within 100 characters. The
+pull request title is checked too (`.github/workflows/commits.yml`). Each commit goes into
+the changelog, so keep them one change each. Pull requests are merged with "Rebase and
+merge", which keeps those commits as they are. A squashed pull request becomes one commit
+with the title as its subject. Merge commits are turned off: they would repeat the pull
+request title in the changelog. Release pull requests are squashed.
+
+To check your commits before pushing:
+
+```
+npx -p @commitlint/cli -p @commitlint/config-conventional commitlint \
+    --extends @commitlint/config-conventional --from origin/main
+```
 
 ## NPU
 
