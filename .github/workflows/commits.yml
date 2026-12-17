@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: 2026 Ryan Turner
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Every commit of a pull request needs a Conventional Commits subject:
+# release-please reads them to version and describe the next release.
+name: Commit messages
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  subjects:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+
+      - name: Check the commit subjects
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: tools/check_commit_subjects.sh "$BASE" "$HEAD"
