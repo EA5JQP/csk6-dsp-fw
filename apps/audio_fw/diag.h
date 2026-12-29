@@ -87,6 +87,22 @@ enum diag_word {
 	DW_BENCH_INTERPOLATE_6,	/* +170  8 -> 48 kHz */
 	DW_BENCH_MAX_ERROR,	/* +174 largest difference from a double-precision reference, LSB */
 
+	/* AUDIO_FW_AA only: receive noise suppression (aa_fw.c) */
+	DW_AA_INIT,		/* +178 1: model loaded, else the error, step << 16 | detail (aa_npu.c) */
+	DW_AA_FRAMES,		/* +17C frames processed */
+	DW_AA_FAULTS,		/* +180 frames the network failed on (played without suppression) */
+	DW_AA_CYCLES,		/* +184 CPU cycles of the last frame, resampling included */
+	DW_AA_CYCLES_MAX,	/* +188 most since boot */
+	DW_AA_LEVEL_IN,		/* +18C level at the network's input, 0.1 dBFS, signed, ~1 s average */
+	DW_AA_LEVEL_OUT,	/* +190 the same at its output */
+	DW_AA_FORCE,		/* +194 written by a debugger: 0x5A00 | strength (0-3) overrides the
+				 * ARM's parameters; 0: no override */
+	/* AUDIO_FW_AA_BENCH only (test hook), measured once at bring-up */
+	DW_AA_BENCH_CYCLES,	/* +198 mean per frame, the part at 8 kHz */
+	DW_AA_BENCH_CHAIN,	/* +19C one frame of the whole chain */
+	DW_AA_BENCH_DIFFER,	/* +1A0 output samples that differ from the host's */
+	DW_AA_BENCH_MAX_ERROR,	/* +1A4 largest difference, LSB */
+
 	DW_COUNT
 };
 
@@ -106,6 +122,13 @@ diag_set(enum diag_word w, uint32_t val)
 
 	*(volatile uint32_t *)a = val;
 	__asm__ volatile("dhwb %0, 0\n\tdsync" ::"r"(a) : "memory");
+}
+
+/* Read back a word: for the ones a debugger writes. */
+static inline uint32_t
+diag_get(enum diag_word w)
+{
+	return *(volatile uint32_t *)(C62_DIAG_MIRROR_BASE + DIAG_WORDS_OFFSET + 4u * (uint32_t)w);
 }
 
 /* Trace words: written only with AUDIO_FW_TRACE; the value is still evaluated,

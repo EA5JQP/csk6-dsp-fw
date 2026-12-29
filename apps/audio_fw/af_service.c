@@ -44,6 +44,10 @@ extern IC_Allocator *g_pAllocator;	/* LSF server, lsf.c */
 struct af_state g_af = {
 	.master_volume_q12 = 1 << 12,
 	.sampling_rate = CODEC_RATE,
+#ifdef AUDIO_FW_AA
+	.aa_enable = 1,
+	.aa_ns_rx = 3,
+#endif
 };
 
 /* Handles: 1-2 both codec channels, 3 left, 4 right. */
@@ -166,6 +170,11 @@ param_slot(const char *key, size_t len)
 		{ "DAC_GAIN_D_LEFT",      &g_af.dac_gain_d[0] },
 		{ "DAC_GAIN_A_RIGHT",     &g_af.dac_gain_a[1] },
 		{ "DAC_GAIN_D_RIGHT",     &g_af.dac_gain_d[1] },
+#ifdef AUDIO_FW_AA
+		{ "aa_enable",            &g_af.aa_enable },
+		{ "aa_ns_rx",             &g_af.aa_ns_rx },
+		{ "aa_ns_rx_gain",        &g_af.aa_ns_rx_gain },
+#endif
 	};
 
 	for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)

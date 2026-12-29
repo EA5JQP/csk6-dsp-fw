@@ -116,6 +116,12 @@ struct af_state {
 	volatile int32_t in_channels;
 	volatile int32_t adc_gain_a[2], adc_gain_d[2];	/* [0] left, [1] right */
 	volatile int32_t dac_gain_a[2], dac_gain_d[2];
+#ifdef AUDIO_FW_AA
+	/* adaptive audio (aa_fw.c), setParameters values */
+	volatile int32_t aa_enable;	/* 0: nothing processed */
+	volatile int32_t aa_ns_rx;	/* receive noise suppression: 0 off, 1-3: 6, 12, 20 dB */
+	volatile int32_t aa_ns_rx_gain;	/* 0.1 dB: how much louder the network hears the input */
+#endif
 };
 
 extern struct af_state g_af;

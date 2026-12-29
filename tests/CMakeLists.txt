@@ -26,5 +26,13 @@ target_include_directories(resampler_test PRIVATE ${AUDIO_FW})
 target_compile_options(resampler_test PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(resampler_test PRIVATE Catch2::Catch2WithMain)
 
+add_executable(aa_ns_test
+    aa_ns_test.cpp
+    ${AUDIO_FW}/aa_ns.c)
+target_include_directories(aa_ns_test PRIVATE ${AUDIO_FW})
+target_compile_options(aa_ns_test PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(aa_ns_test PRIVATE Catch2::Catch2WithMain m)
+
 enable_testing()
 add_test(NAME "Resampler" COMMAND resampler_test)
+add_test(NAME "NoiseSuppression" COMMAND aa_ns_test)

@@ -32,6 +32,9 @@
  * and 0xDEAD0000 | code on a fault (fault.h). DIAG1: 0xBEEFnnnn heartbeat.
  */
 #include "ClockManager.h"
+#ifdef AUDIO_FW_AA
+#include "aa_fw.h"
+#endif
 #include "audio_fw.h"
 #include "c62_diag.h"
 #include "fault.h"
@@ -46,8 +49,13 @@
 
 #define STACK(name, bytes) static __attribute__((aligned(16))) uint8_t name[XCHAL_TOTAL_SA_SIZE + (bytes)]
 
+#ifdef AUDIO_FW_AA
+STACK(s_pump_stack, 0x4000);		/* the network's executor runs on it */
+STACK(s_bringup_stack, 0x4000);
+#else
 STACK(s_pump_stack, 0x1000);
 STACK(s_bringup_stack, 0x2000);
+#endif
 STACK(s_service_stack, 0x2000);
 STACK(s_heartbeat_stack, 0x600);
 
@@ -191,6 +199,9 @@ bringup_task(void *arg, int32_t unused)
 	(void)arg;
 	(void)unused;
 
+#ifdef AUDIO_FW_AA
+	aa_fw_init();
+#endif
 	lsf_init();
 	stage(1);
 
@@ -205,6 +216,9 @@ bringup_task(void *arg, int32_t unused)
 
 	if (af_service_init() != 0)
 		fault_bringup(4);
+#ifdef AUDIO_FW_AA
+	aa_fw_publish();	/* af_service_init() cleared the words */
+#endif
 	/* Only now: the service thread waits on the queue af_service_init() creates. */
 	xos_thread_create(&s_service_thread, NULL, af_service_task, NULL, "service",
 			  s_service_stack, sizeof(s_service_stack), 7, NULL, 0);

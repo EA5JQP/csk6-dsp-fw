@@ -22,6 +22,9 @@
 #include <string.h>
 
 #include "audio_fw.h"
+#ifdef AUDIO_FW_AA
+#include "aa_fw.h"
+#endif
 #include "diag.h"
 #include "resampler.h"
 
@@ -292,6 +295,10 @@ playback_pop(unsigned int track, int16_t *dst, bool mute)
 
 			resampler_interpolate(&p->rs[ch], (const int16_t *)src + k++, count, samples,
 					      out, CODEC_CHANNELS);
+#ifdef AUDIO_FW_AA
+			if (ch == 0)	/* the speaker */
+				aa_fw_rx(dst);
+#endif
 			if (mute)
 				v = 0;
 			if (v != 1 << 12)
@@ -350,6 +357,10 @@ track_render(unsigned int track, int16_t *frame)
 		/* After a start, a flush or an underrun: no history from before. */
 		for (unsigned int ch = 0; ch < CODEC_CHANNELS; ch++)
 			resampler_reset(&p->rs[ch]);
+#ifdef AUDIO_FW_AA
+		if (p->format.channels & STREAM_LEFT)
+			aa_fw_rx_restart();
+#endif
 		p->primed = true;
 		diag_set(DW_PLAY_PRIMES, ++s_primes);
 	}
